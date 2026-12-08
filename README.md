@@ -2,6 +2,8 @@
 
 A browser-based, pixel-art 11v11 soccer game built with Vite and vanilla JavaScript. It is designed to deploy as a static app on Vercel.
 
+**Play in your browser:** [socceraigame.vercel.app](https://socceraigame.vercel.app/)
+
 ## Run locally
 
 ```sh
