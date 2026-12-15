@@ -13,6 +13,7 @@ export function applyPlayerSubstitution(players, bench, outIndex, benchIndex) {
     homeY: outgoing.homeY,
     color: outgoing.color,
     accent: outgoing.accent,
+    goalkeeperKit: outgoing.goalkeeperKit,
     own: outgoing.own,
     keeper: outgoing.keeper,
     position: outgoing.keeper ? 'GK' : incoming.position,

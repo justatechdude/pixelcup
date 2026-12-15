@@ -5,6 +5,13 @@ import { calculatePerformanceRating, createStatLine, recordStat, resolveGoalAssi
 import { applyPlayerSubstitution } from '../shared/match-substitutions.js';
 import { getSetPieceTarget } from '../shared/set-pieces.js';
 import { playerBenches, playerRosters } from './player-rosters.js';
+import { digitalNumber } from './substitution-board.js';
+import { careerHairStyles, drawPlayerSprite, selectGoalkeeperKits } from './player-sprite.js';
+import { additionalClubs } from './european-clubs.js';
+import { additionalInternationalTeams } from './international-teams.js';
+import { escapeHtml, groupStartingLineup, renderStartingLineup } from './match-intro.js';
+import { teamCoaches } from './team-coaches.js';
+import { stadiumConditions, drawStadiumPitch, drawStadiumWeather } from './stadium-conditions.js';
 
 const GOAL_TOP = 480 * .39;
 const GOAL_BOTTOM = 480 * .61;
@@ -19,6 +26,7 @@ const teams = {
     { name: 'Mexico', code: 'MEX', color: '#2d9162', accent: '#f2f0df', flag: '🇲🇽', stars: 4 },
     { name: 'Nigeria', code: 'NGA', color: '#36a879', accent: '#f2f0e5', flag: '🇳🇬', stars: 3 },
     { name: 'Spain', code: 'ESP', color: '#dc5550', accent: '#e9c951', flag: '🇪🇸', stars: 5 },
+    ...additionalInternationalTeams.international,
   ],
   women: [
     { name: 'USA W', code: 'USW', color: '#e84b54', accent: '#f5f1e5', flag: '🇺🇸', stars: 5 },
@@ -29,6 +37,7 @@ const teams = {
     { name: 'Spain W', code: 'ESW', color: '#dc5550', accent: '#e9c951', flag: '🇪🇸', stars: 5 },
     { name: 'Canada W', code: 'CAW', color: '#df4d54', accent: '#f2f0e5', flag: '🇨🇦', stars: 4 },
     { name: 'Germany W', code: 'DEW', color: '#33383d', accent: '#ddc84d', flag: '🇩🇪', stars: 4 },
+    ...additionalInternationalTeams.women,
   ],
   clubs: [
     { name: 'Manchester City', code: 'MCI', color: '#6cabdd', accent: '#f4f5f2', flag: '🇬🇧', stars: 5 },
@@ -37,6 +46,7 @@ const teams = {
     { name: 'Paris Saint-Germain', code: 'PSG', color: '#203d82', accent: '#df3649', flag: '🇫🇷', stars: 5 },
     { name: 'Arsenal', code: 'ARS', color: '#e53542', accent: '#f4f1e8', flag: '🇬🇧', stars: 5 },
     { name: 'Bayern Munich', code: 'BAY', color: '#d92f43', accent: '#f4f1e8', flag: '🇩🇪', stars: 5 },
+    ...additionalClubs,
   ],
 };
 
@@ -107,7 +117,6 @@ function profilesForCareerPosition(position=state.career.position) {
 const formations = [
   [0.5,0.94],[0.35,0.17],[0.35,0.39],[0.35,0.61],[0.35,0.83],[0.12,0.56],[0.34,0.58],[0.5,0.62],[0.66,0.58],[0.88,0.56],[0.5,0.34],
 ];
-const careerHairStyles = ['short', 'fade', 'curls', 'braids', 'long', 'ponytail', 'shaved'];
 const defaultCareerAppearance = { skinTone: '#bd8c68', hairColor: '#3a241c', hairStyle: 'short' };
 const defaultCareer = {
   name: 'Rookie', number: 10, appearance: defaultCareerAppearance, club: 'Manchester City', level: 1, xp: 20, goals: 0, role: 'attacker',
@@ -124,6 +133,10 @@ function loadCareer() {
     const saved = raw ? JSON.parse(raw) : {};
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new TypeError('Invalid career save');
     const savedClub = typeof saved.club === 'string' && saved.club.trim() ? saved.club : defaultCareer.club;
+    const club = savedClub === 'Harbor City' ? defaultCareer.club : savedClub === 'Club Brugge' ? 'Juventus' : savedClub;
+    if (!teams.clubs.some((team) => team.name === club)) {
+      console.warn(`Unknown saved career club "${club}"; using ${defaultCareer.club}.`);
+    }
     const savedAppearance = saved.appearance && typeof saved.appearance === 'object' && !Array.isArray(saved.appearance)
       ? saved.appearance
       : {};
@@ -138,7 +151,7 @@ function loadCareer() {
         hairColor: validColor(savedAppearance.hairColor) ? savedAppearance.hairColor : defaultCareerAppearance.hairColor,
         hairStyle: careerHairStyles.includes(savedAppearance.hairStyle) ? savedAppearance.hairStyle : defaultCareerAppearance.hairStyle,
       },
-      club: savedClub === 'Harbor City' ? defaultCareer.club : savedClub,
+      club: teams.clubs.some((team) => team.name === club) ? club : defaultCareer.club,
       careerStats: { ...defaultCareer.careerStats, ...saved.careerStats },
     };
   } catch (error) {
@@ -152,17 +165,19 @@ function loadSettings() {
     return {
       difficulty: ['rookie', 'pro', 'legend'].includes(saved.difficulty) ? saved.difficulty : 'pro',
       sound: typeof saved.sound === 'boolean' ? saved.sound : true,
+      stadium: Object.hasOwn(stadiumConditions, saved.stadium) ? saved.stadium : 'sunny',
     };
   } catch (error) {
     console.warn('Game settings could not be loaded; using defaults.', error);
-    return { difficulty: 'pro', sound: true };
+    return { difficulty: 'pro', sound: true, stadium: 'sunny' };
   }
 }
 const savedSettings = loadSettings();
 const state = {
   screen: 'home', mode: 'exhibition', category: 'international', homeTeam: teams.international[0], awayTeam: teams.international[1],
   exhibitionMode: 'player',
-  difficulty: savedSettings.difficulty, sound: savedSettings.sound, player: { x: 215, y: 270, vx: 0, vy: 0 }, ball: { x: 235, y: 273, vx: 0, vy: 0 },
+  practiceCategory: 'international', practiceTeam: 'USA', practicePlayer: 0,
+  difficulty: savedSettings.difficulty, sound: savedSettings.sound, stadium: savedSettings.stadium, player: { x: 215, y: 270, vx: 0, vy: 0 }, ball: { x: 235, y: 273, vx: 0, vy: 0 },
   aim: { x: 810, y: 240 }, charge: 0, chargingAction: null, chargeStarted: 0, facing: { x: 1, y: 0 },
   home: [], away: [], bench: { home: [], away: [] }, matchFacts: { home: createStatLine(), away: createStatLine() },
   substitutionsUsed: { home: 0, away: 0 }, pendingSubs: { home: null, away: null },
@@ -196,16 +211,6 @@ function registerPossession(side, player, ballSpeed) {
   }
   state.possessionSide = side;
   state.possessionPlayer = player;
-}
-
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (character) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  })[character]);
 }
 
 function renderPauseHub(tab = state.pauseTab) {
@@ -327,7 +332,7 @@ function applySubstitution(side, outIndex, benchIndex) {
   if (state.possessionPlayer === outgoing) state.possessionPlayer = replacement;
   state.substitutionsUsed[side]++;
   state.subSelection = { outIndex: null, benchIndex: null };
-  return true;
+  return substitution;
 }
 
 function queueSubstitution(side, outIndex, benchIndex) {
@@ -371,15 +376,42 @@ function updateCareerIdentityPreview() {
   }
   const numberPreview = document.querySelector('#career-shirt-preview');
   if (numberPreview) numberPreview.textContent = `#${state.career.number}`;
+  const editorName = document.querySelector('#career-editor-name');
+  if (editorName) editorName.textContent = name;
+  const editorNumber = document.querySelector('#career-editor-number');
+  if (editorNumber) editorNumber.textContent = `#${state.career.number} · ${state.career.position}`;
+  drawCareerCharacterPreview();
   if (state.mode === 'career' && state.player) {
     state.player.name = name;
     state.player.number = String(state.career.number);
     state.player.appearance = { ...state.career.appearance };
   }
 }
+function drawCareerCharacterPreview() {
+  const canvas = document.querySelector('#career-character-preview');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const team = state.career.international ? teams.international[0] : careerClub();
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingEnabled = false;
+  drawPlayerSprite(ctx, {
+    appearance: state.career.appearance,
+    number: String(state.career.number),
+    color: team.color,
+    accent: team.accent,
+    keeper: state.career.position === 'GK',
+  }, 26, 25);
+  const hairStyle = state.career.appearance.hairStyle.replaceAll('-', ' ');
+  canvas.setAttribute('aria-label', `${state.career.name || defaultCareer.name}, number ${state.career.number}, ${state.career.position}, ${hairStyle === 'bald' ? 'bald' : `${hairStyle} hair`}`);
+}
+function careerClub() {
+  const team = teams.clubs.find((club) => club.name === state.career.club);
+  if (!team) throw new Error(`Unknown career club: ${state.career.club}`);
+  return team;
+}
 function saveSettings() {
   try {
-    localStorage.setItem('ppc-settings', JSON.stringify({ difficulty: state.difficulty, sound: state.sound }));
+    localStorage.setItem('ppc-settings', JSON.stringify({ difficulty: state.difficulty, sound: state.sound, stadium: state.stadium }));
   } catch (error) {
     console.warn('Game settings could not be saved in this browser.', error);
   }
@@ -442,6 +474,7 @@ document.querySelector('#sound-toggle').addEventListener('change', (event) => {
     playSound(660, 0.1);
     if (state.running) startStadiumAmbience();
   } else {
+    stopIntroMusic();
     stopStadiumAmbience();
     stopCommentary();
     stopMatchEffects();
@@ -452,6 +485,7 @@ function toast(msg) { toastEl.textContent = msg; toastEl.classList.add('show'); 
 let audioContext = null;
 let stadiumAmbience = null;
 let activeCommentaryPlayer = null;
+let introMusic = null;
 const matchEffectPlayers = new Set();
 const matchAudioFiles = {
   homeCrowd: ['/audio/fm24/home-crowd-1.wav', '/audio/fm24/home-crowd-2.wav'],
@@ -493,6 +527,11 @@ function startAudioPlayer(player, onFailure) {
 function stopAudioPlayer(player) {
   player.pause();
   player.currentTime = 0;
+}
+function stopIntroMusic() {
+  if (!introMusic) return;
+  stopAudioPlayer(introMusic);
+  introMusic = null;
 }
 function playMatchEffect(name, volume = 0.8) {
   if (!state.sound) return;
@@ -574,6 +613,8 @@ function setAgentStatus(message, online = false) {
 }
 function toggleGamePause() {
   if (state.screen !== 'match' || state.time >= 5400) return;
+  if (document.querySelector('#match-intro[open]')) return;
+  if (document.querySelector('#substitution-screen:not([hidden])')) return;
   state.running = !state.running;
   if (state.running) {
     startStadiumAmbience();
@@ -677,6 +718,20 @@ async function requestAgentPlan(now, side = 'away') {
   }
 }
 function teamCard(team, side) { return `<div class="team-badge ${side}" style="--kit:${team.color};--trim:${team.accent}"><span class="badge-symbol">${team.flag}</span><span class="badge-name">${team.code}</span></div>`; }
+function stadiumSelect() {
+  return `<label class="stadium-select">STADIUM CONDITIONS<select data-stadium>${Object.entries(stadiumConditions).map(([id, preset]) => `<option value="${id}" ${id === state.stadium ? 'selected' : ''}>${preset.label.toUpperCase()}</option>`).join('')}</select></label>`;
+}
+function updateStadiumDisplay() {
+  const preset = stadiumConditions[state.stadium];
+  const icon = view.querySelector('.weather-chip>span');
+  const detail = view.querySelector('.weather-chip small');
+  const matchWeather = view.querySelector('.match-weather');
+  const matchTime = view.querySelector('.match-meta span:last-child b');
+  if (icon) icon.textContent = preset.icon;
+  if (detail) detail.textContent = preset.detail;
+  if (matchWeather) matchWeather.textContent = `${preset.icon} ${preset.label.toUpperCase()}`;
+  if (matchTime) matchTime.textContent = preset.label.toUpperCase();
+}
 function homeScreen() {
   crumb.textContent = 'HOME';
   view.innerHTML = `
@@ -699,6 +754,8 @@ function homeScreen() {
       </div>
       <div class="ticker"><span>✳ NEXT UP</span><b>THE PIXEL CUP</b><i>—</i><span>GROUP STAGE</span><i>·</i><span>3 DAYS</span><b class="ticker-right">ALL TEAMS. ALL DREAMS. &nbsp; →</b></div>
     </div>`;
+  view.querySelector('.team-setup').insertAdjacentHTML('afterend', stadiumSelect());
+  updateStadiumDisplay();
   const category = document.querySelector('#category'); category.value = state.category;
   populateOpponents();
   category.addEventListener('change', (e) => { state.category = e.target.value; state.homeTeam = teams[state.category][0]; state.awayTeam = teams[state.category][1]; populateOpponents(); updateTeamDisplay(); });
@@ -720,19 +777,48 @@ function updateTeamDisplay() {
 function careerScreen() {
   crumb.textContent = 'MY CAREER';
   const role=careerBuilds[state.career.role], profiles=profilesForCareerPosition(state.career.position), profile=selectedCareerProfile(), criterion=callupCriterion();
-  const stage=state.career.season===1?'ACADEMY TRIALS':state.career.season===2?'HARBOR CITY FIRST TEAM':'PIXEL CUP & CONTINENTAL TOUR';
+  const stage=state.career.season===1?'ACADEMY TRIALS':state.career.season===2?`${escapeHtml(state.career.club.toUpperCase())} FIRST TEAM`:'PIXEL CUP & CONTINENTAL TOUR';
   const story=state.career.international?'The national team has noticed your rise. Keep performing to earn a place in the starting eleven.':state.career.level>=3||state.career.goals>=2?'The coach is impressed. Keep delivering and national team scouts may come calling.':`A local scout invited you to ${state.career.club}’s academy. Earn minutes, build your reputation, and climb toward the first team.`;
   const appearance=state.career.appearance;
   const careerName=escapeHtml(state.career.name);
   const careerInitial=escapeHtml(state.career.name.trim().charAt(0)||'?');
   const builder=`<section class="player-builder"><div class="builder-heading"><div><span class="eyebrow">BUILD YOUR PLAYER</span><h2>CHOOSE YOUR GAME.</h2></div><span class="builder-save">SAVED TO CAREER <i>●</i></span></div><div class="builder-label">POSITION GROUP</div><div class="builder-tabs">${Object.entries(careerBuilds).map(([id,item])=>`<button class="builder-tab ${id===state.career.role?'selected':''}" data-career-role="${id}">${item.label}</button>`).join('')}</div><div class="builder-label position-label">POSITION</div><div class="position-tabs">${role.positions.map(pos=>`<button class="position-tab ${pos===state.career.position?'selected':''}" data-career-position="${pos}">${pos}</button>`).join('')}</div><div class="builder-label style-label">${state.career.position} PLAYSTYLE PROFILES <small>THREE CAREER BUILDS FOR THIS POSITION</small></div><div class="profile-options">${profiles.map((item,index)=>`<button class="profile-option ${item.id===state.career.style?'selected':''}" data-career-style="${item.id}"><span class="profile-option-top"><small>STYLE 0${index+1}</small><i>${item.id===state.career.style?'SELECTED':'PICK STYLE'}</i></span><b>${item.name}</b><span class="profile-tagline">${item.tagline}</span><span class="profile-highlights">${role.stats.slice(0,3).map((stat,i)=>`<i>${stat.slice(0,3)} ${item.values[i]}</i>`).join('')}</span></button>`).join('')}</div></section>`;
-  const customization=`<section class="career-customization" aria-label="Customize your player"><div class="builder-heading"><div><span class="eyebrow">PLAYER IDENTITY</span><h2>MAKE IT YOURS.</h2></div><span class="builder-save">SAVED TO CAREER <i>●</i></span></div><div class="career-custom-fields"><label>PLAYER NAME<input data-career-name type="text" maxlength="18" autocomplete="nickname" value="${careerName}"></label><label>SHIRT NUMBER<input data-career-number type="number" min="1" max="99" step="1" value="${state.career.number}"></label><label>SKIN TONE<input data-career-appearance="skinTone" type="color" aria-label="Skin tone" value="${appearance.skinTone}"></label><label>HAIR COLOR<input data-career-appearance="hairColor" type="color" aria-label="Hair color" value="${appearance.hairColor}"></label><label>HAIRSTYLE<select data-career-appearance="hairStyle">${careerHairStyles.map(style=>`<option value="${style}" ${appearance.hairStyle===style?'selected':''}>${style.toUpperCase()}</option>`).join('')}</select></label></div><p class="career-custom-note">Your name, number, and look appear on your player in career matches.</p></section>`;
+  const customization=`<section class="career-customization" aria-label="Customize your player"><div class="builder-heading"><div><span class="eyebrow">PLAYER IDENTITY</span><h2>MAKE IT YOURS.</h2></div><span class="builder-save">SAVED TO CAREER <i>●</i></span></div><div class="career-custom-fields"><label>PLAYER NAME<input data-career-name type="text" maxlength="18" autocomplete="nickname" value="${careerName}"></label><label>SHIRT NUMBER<input data-career-number type="number" min="1" max="99" step="1" value="${state.career.number}"></label><label>SKIN TONE<input data-career-appearance="skinTone" type="color" aria-label="Skin tone" value="${appearance.skinTone}"></label><label>HAIR COLOR<input data-career-appearance="hairColor" type="color" aria-label="Hair color" value="${appearance.hairColor}"></label><label>HAIRSTYLE<select data-career-appearance="hairStyle">${careerHairStyles.map(style=>`<option value="${style}" ${appearance.hairStyle===style?'selected':''}>${style.replaceAll('-', ' ').toUpperCase()}</option>`).join('')}</select></label></div><p class="career-custom-note">Your name, number, and look appear on your player in career matches.</p></section>`;
   const reputation=Math.min(100,state.career.level*12+state.career.goals*8);
   view.innerHTML=`<div class="sub-screen career-screen"><div class="sub-heading"><div><div class="eyebrow">YOUR STORY, YOUR WAY</div><h1>ONE KICK AT A TIME.</h1><p>Season ${state.career.season} · Matchday ${state.career.matchday} · ${stage}</p></div><span class="sub-stamp">SZN<br><b>${String(state.career.season).padStart(2,'0')}</b></span></div>${builder}${customization}<div class="career-overview"><article class="player-card"><span class="card-tag">PLAYER PROFILE <b>ACTIVE</b></span><div id="career-player-preview" class="big-avatar" data-hair-style="${appearance.hairStyle}" style="--career-skin:${appearance.skinTone};--career-hair:${appearance.hairColor}"><span id="career-player-preview-initial">${careerInitial}</span></div><h2 id="career-player-preview-name">${careerName.toUpperCase()}</h2><span id="career-shirt-preview" class="career-shirt-number">#${state.career.number}</span><span class="player-position">${state.career.position} <i>·</i> ${profile.name.toUpperCase()}</span><span class="player-club">${state.career.international?'🇺🇸 NATIONAL TEAM · ':''}${escapeHtml(state.career.club.toUpperCase())}</span><div class="career-attributes">${role.stats.map((label,i)=>`<div class="career-attribute"><span>${label}</span><div class="attribute-meter"><i style="width:${profile.values[i]}%"></i></div><b>${profile.values[i]}</b></div>`).join('')}</div><div class="level-line"><span>LEVEL ${state.career.level}</span><span>${state.career.xp} / 100 XP</span></div><div class="xp-track"><i style="width:${state.career.xp}%"></i></div><p class="career-record">${state.career.appearances} APPS · ${state.career.goals} GOALS · ${state.career.internationalCaps} CAPS</p></article><div class="career-right"><article class="objective-card"><div class="objective-label"><span>✳ &nbsp; THE STORY SO FAR</span><span>${stage}</span></div><h2>${state.career.international?'A CALL FROM THE NATIONAL TEAM.':'A CITY, A CLUB, A DREAM.'}</h2><p>${story}</p><div class="objective-progress"><span>CALL-UP TARGET · ${criterion.label}</span><b>${Math.min(criterion.value,criterion.required)} <i>/ ${criterion.required}</i></b></div><div class="progress-track"><i style="width:${Math.min(100,criterion.value/criterion.required*100)}%"></i></div><div class="objective-progress"><span>LEVEL 3 · THREE APPEARANCES</span><b>LV ${state.career.level} <i>· ${state.career.appearances}/3 APP</i></b></div></article><article class="journey-card"><span class="card-tag">SEASON ${state.career.season} · ${escapeHtml(state.career.club.toUpperCase())}</span><div class="journey-stages"><div class="stage ${state.career.season===1?'active':''}"><b>01</b><span>ACADEMY</span><i>${state.career.season>1?'COMPLETE':'8 MATCHDAYS'}</i></div><div class="stage ${state.career.season===2?'active':''}"><b>02</b><span>FIRST TEAM</span><i>SEASON 2</i></div><div class="stage ${state.career.season>=3?'active':''}"><b>03</b><span>PIXEL CUP</span><i>SEASON 3</i></div><div class="stage ${state.career.international?'active':''}"><b>★</b><span>INTERNATIONAL</span><i>${state.career.international?'CALLED UP':`LV 3 + 3 APPS + ${criterion.required} ${criterion.label}`}</i></div></div></article><button class="pixel-button career-match-button" data-action="career-match">${state.career.international?'PLAY INTERNATIONAL MATCH':'PLAY CLUB MATCH'} <span>→</span></button></div></div></div>`;
+  const builderElement = view.querySelector('.player-builder');
+  const customizationElement = view.querySelector('.career-customization');
+  builderElement.insertAdjacentHTML('beforebegin', `<div class="career-editor">
+    <aside class="career-character-card" aria-label="Career player preview">
+      <span class="career-character-kicker">YOUR PLAYER <b>LIVE PREVIEW</b></span>
+      <div class="career-character-stage"><canvas id="career-character-preview" width="52" height="52" role="img"></canvas></div>
+      <strong id="career-editor-name"></strong>
+      <span id="career-editor-number"></span>
+      <small>YOUR LOOK IN THE GAME</small>
+    </aside>
+    <div class="career-editor-fields"></div>
+  </div>`);
+  view.querySelector('.career-editor-fields').append(builderElement, customizationElement);
+  customizationElement.querySelector('.career-custom-fields').insertAdjacentHTML('afterbegin', `<label>CAREER CLUB<select data-career-club>${teams.clubs.map((team) => `<option value="${escapeHtml(team.name)}" ${team.name === state.career.club ? 'selected' : ''}>${escapeHtml(team.name)}</option>`).join('')}</select></label>`);
+  view.querySelector('.career-match-button').insertAdjacentHTML('beforebegin', stadiumSelect());
+  updateCareerIdentityPreview();
 }
 function practiceScreen() {
   crumb.textContent = 'TRAINING GROUND';
   view.innerHTML = `<div class="sub-screen practice-intro"><div class="sub-heading"><div><div class="eyebrow">NO CROWD. NO PRESSURE.</div><h1>JUST YOU & THE BALL.</h1><p>Find your rhythm in the training ground. Move, pass, and take your shot.</p></div><span class="sub-stamp boot-stamp">✳<br><b>DRILL 01</b></span></div><div class="practice-card"><div class="practice-art"><div class="practice-ball">⚽</div><div class="practice-cone cone-one"></div><div class="practice-cone cone-two"></div><div class="practice-cone cone-three"></div><div class="practice-sun">☼</div></div><div class="practice-info"><span class="card-tag">FREE PLAY <b>READY</b></span><h2>FIRST TOUCH<br><em>FUNDAMENTALS.</em></h2><p>Get comfortable on the ball. There is no clock and no wrong way to play.</p><ul><li><b>01</b> Move through the cones</li><li><b>02</b> Work on your passing</li><li><b>03</b> Put a shot on target</li></ul><button class="pixel-button" data-action="practice-start">ENTER TRAINING <span>→</span></button></div></div></div>`;
+  const team = teams[state.practiceCategory].find((item) => item.code === state.practiceTeam);
+  if (!team) throw new Error(`Unknown training team: ${state.practiceTeam}`);
+  const players = [...playerRosters[team.code], ...playerBenches[team.code]];
+  view.querySelector('.practice-info button').insertAdjacentHTML('beforebegin', `<div class="practice-player-select">
+    <label>TEAM CATEGORY<select data-practice-category>
+      <option value="international" ${state.practiceCategory === 'international' ? 'selected' : ''}>MEN'S INTERNATIONAL</option>
+      <option value="women" ${state.practiceCategory === 'women' ? 'selected' : ''}>WOMEN'S INTERNATIONAL</option>
+      <option value="clubs" ${state.practiceCategory === 'clubs' ? 'selected' : ''}>REAL CLUBS</option>
+    </select></label>
+    <label>TEAM<select data-practice-team>${teams[state.practiceCategory].map((item) => `<option value="${escapeHtml(item.code)}" ${item.code === team.code ? 'selected' : ''}>${escapeHtml(item.name)}</option>`).join('')}</select></label>
+    <label>PLAYER<select data-practice-player>${players.map((player, index) => `<option value="${index}" ${index === state.practicePlayer ? 'selected' : ''}>#${escapeHtml(player.number)} ${escapeHtml(player.name)} · ${escapeHtml(player.position)}</option>`).join('')}<option value="career" ${state.practicePlayer === 'career' ? 'selected' : ''}>#${escapeHtml(state.career.number)} ${escapeHtml(state.career.name)} · CAREER PLAYER</option></select></label>
+  </div>`);
+  view.querySelector('.practice-info button').insertAdjacentHTML('beforebegin', stadiumSelect());
 }
 function matchScreen() {
   crumb.textContent = state.mode === 'practice' ? 'TRAINING GROUND' : state.mode === 'career' ? 'MY CAREER / MATCHDAY 04' : 'FRIENDLY / PIXEL PARK';
@@ -741,7 +827,10 @@ function matchScreen() {
   const scoreboard = practice
     ? `<div class="training-banner"><span>TRAINING GROUND</span><b>FREE PRACTICE</b><div><strong id="practice-goals">${state.practiceGoals}</strong> GOALS <i>·</i> <strong id="practice-touches">${state.practiceHits}</strong> TOUCHES</div></div>`
     : `<div class="scoreboard"><div class="score-team left"><span class="score-dot" style="--kit:${state.homeTeam.color}"></span><span>${state.homeTeam.code}</span></div><div class="score-numbers"><b id="score-home">${state.score[0]}</b><i>:</i><b id="score-away">${state.score[1]}</b></div><div class="score-time"><span id="match-time">00:00</span><small>1ST HALF</small></div><div class="score-team right"><span>${state.awayTeam.code}</span><span class="score-dot" style="--kit:${state.awayTeam.color}"></span></div></div>`;
-  view.innerHTML = `<div class="game-screen"><div class="game-heading"><div><div class="eyebrow"><span class="live-pixel"></span> ${practice?'TRAINING GROUND · FREE PLAY':state.mode==='career'?'MY CAREER · ACADEMY CUP':'FRIENDLY · PIXEL PARK'}</div><h1>${practice?'KEEP THE BALL MOVING.':'MATCHDAY.'}</h1></div><button class="exit-match" data-action="exit">✕ &nbsp; EXIT MATCH</button></div>${scoreboard}<div class="canvas-wrap"><canvas id="pitch" width="960" height="480" aria-label="Pixel art soccer field"></canvas><div class="game-overlay" id="game-overlay"><div class="overlay-card"><span class="overlay-whistle">✳</span><small>${practice?'TRAINING GROUND':'PIXEL PARK · DAYTIME'}</small><h2>${practice?'YOUR SESSION.':'READY, PLAYER?'}</h2><p>${practice?'Work on your touch. Take all the time you need.':'A big little match is waiting for you.'}</p><button class="pixel-button" id="start-playing">${practice?'START TRAINING':'START MATCH'} <span>→</span></button></div></div><div class="goal-flash" id="goal-flash">GOAL!!</div></div><div class="controls-bar"><div class="control-hint"><span class="keycap">W</span><span class="keycap horizontal">A</span><span class="keycap">S</span><span class="keycap horizontal">D</span><small>MOVE</small></div><div class="control-hint"><span class="keycap wide">SPACE</span><small>HOLD · AIM · SHOOT</small></div><div class="control-hint"><span class="keycap">X</span><small>HOLD · AIM · PASS</small></div><div class="control-hint"><span class="keycap">TAB</span><small>SWITCH</small></div><span class="controls-note">${practice?'PRACTICE THE TOUCH · AIM WITH THE MOUSE':'AIM WITH YOUR MOUSE · LONGER HOLD = MORE POWER'}</span><button class="pause-button" id="pause-game">Ⅱ</button></div></div>`;
+  view.innerHTML = `<div class="game-screen"><div class="game-heading"><div><div class="eyebrow"><span class="live-pixel"></span> ${practice?'TRAINING GROUND · FREE PLAY':state.mode==='career'?'MY CAREER · ACADEMY CUP':'FRIENDLY · PIXEL PARK'}</div><h1>${practice?'KEEP THE BALL MOVING.':'MATCHDAY.'}</h1></div><button class="exit-match" data-action="exit">✕ &nbsp; EXIT MATCH</button></div>${scoreboard}<div class="canvas-wrap"><canvas id="pitch" width="960" height="480" aria-label="Pixel art soccer field"></canvas><div class="game-overlay" id="game-overlay"><div class="overlay-card"><span class="overlay-whistle">✳</span><small>${practice?'TRAINING GROUND':'PIXEL PARK · DAYTIME'}</small><h2>${practice?'YOUR SESSION.':'READY, PLAYER?'}</h2><p>${practice?'Work on your touch. Take all the time you need.':'A big little match is waiting for you.'}</p><button class="pixel-button" id="start-playing">${practice?'START TRAINING':'START MATCH'} <span>→</span></button></div></div><div class="goal-flash" id="goal-flash">GOAL!!</div><div id="substitution-screen" class="substitution-screen" role="status" aria-live="polite" hidden></div></div><div class="controls-bar"><div class="control-hint"><span class="keycap">W</span><span class="keycap horizontal">A</span><span class="keycap">S</span><span class="keycap horizontal">D</span><small>MOVE</small></div><div class="control-hint"><span class="keycap wide">SPACE</span><small>HOLD · AIM · SHOOT</small></div><div class="control-hint"><span class="keycap">X</span><small>HOLD · AIM · PASS</small></div><div class="control-hint"><span class="keycap">TAB</span><small>SWITCH</small></div><span class="controls-note">${practice?'PRACTICE THE TOUCH · AIM WITH THE MOUSE':'AIM WITH YOUR MOUSE · LONGER HOLD = MORE POWER'}</span><button class="pause-button" id="pause-game">Ⅱ</button></div></div>`;
+  document.querySelector('#pitch').setAttribute('aria-label', `Pixel art soccer field, ${stadiumConditions[state.stadium].label.toLowerCase()} conditions`);
+  document.querySelector('.canvas-wrap').style.background = state.stadium === 'sunny' ? '#317d49' : stadiumConditions[state.stadium].base;
+  document.querySelector('#game-overlay .overlay-card>small').textContent = `${practice ? 'TRAINING GROUND' : 'PIXEL PARK'} · ${stadiumConditions[state.stadium].label.toUpperCase()}`;
   const agentStatus = document.createElement('span');
   agentStatus.className = 'agent-status';
   agentStatus.id = 'agent-status';
@@ -782,6 +871,7 @@ function matchScreen() {
 }
 function renderScreen() {
   if (state.screen !== 'match') {
+    stopIntroMusic();
     state.gameFrames.forEach((id, index) => {
       if (id !== null) cancelAnimationFrame(id);
       state.gameFrames[index] = null;
@@ -791,6 +881,7 @@ function renderScreen() {
   if (state.screen==='home') homeScreen(); else if (state.screen==='career') careerScreen(); else if (state.screen==='practice') practiceScreen(); else matchScreen();
 }
 function startGame(mode, exhibitionMode = 'player') {
+  stopIntroMusic();
   stopStadiumAmbience();
   stopCommentary();
   stopMatchEffects();
@@ -801,8 +892,9 @@ function startGame(mode, exhibitionMode = 'player') {
       state.homeTeam = teams.international[0];
       state.awayTeam = teams.international[(state.career.season + state.career.matchday) % teams.international.length];
     } else {
-      state.homeTeam = teams.clubs[0];
-      state.awayTeam = teams.clubs[(state.career.matchday % (teams.clubs.length - 1)) + 1];
+      state.homeTeam = careerClub();
+      const opponents = teams.clubs.filter((team) => team.code !== state.homeTeam.code);
+      state.awayTeam = opponents[state.career.matchday % opponents.length];
     }
   }
   state.screen = 'match';
@@ -844,20 +936,136 @@ function startGame(mode, exhibitionMode = 'player') {
   state.career.resultPending = false;
   renderScreen();
 }
+function showMatchIntro() {
+  const dialog = document.createElement('dialog');
+  dialog.id = 'match-intro';
+  dialog.className = 'match-intro';
+  dialog.setAttribute('aria-labelledby', 'match-intro-title');
+  dialog.innerHTML = `<div class="match-intro-heading"><div><small>PIXEL PARK · MATCHDAY</small><h2 id="match-intro-title">HERE COME THE TEAMS.</h2></div></div>
+    <div class="match-intro-stage"></div>
+    <div class="match-intro-footer"><span class="intro-status" aria-live="polite">THE WALKOUT</span><button type="button" class="pixel-button intro-skip">SKIP TO MATCH <span>→</span></button></div>`;
+  document.querySelector('.game-screen').append(dialog);
+  const stage = dialog.querySelector('.match-intro-stage');
+  const title = dialog.querySelector('#match-intro-title');
+  const status = dialog.querySelector('.intro-status');
+  const startButton = document.querySelector('#start-playing');
+  let timer;
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    stopIntroMusic();
+    dialog.close();
+    dialog.remove();
+    startButton.click();
+  };
+  const schedule = (callback, delay) => {
+    timer = window.setTimeout(() => {
+      if (dialog.isConnected && !finished) callback();
+    }, delay);
+  };
+  dialog.addEventListener('close', () => { clearTimeout(timer); dialog.remove(); });
+  dialog.addEventListener('cancel', (event) => { event.preventDefault(); finish(); });
+  dialog.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      finish();
+    }
+  });
+  dialog.querySelector('.intro-skip').addEventListener('click', finish);
+  stage.innerHTML = `<div class="intro-tunnel" data-stadium="${state.stadium}" role="img" aria-label="Both teams walking out of separate tunnels in ${stadiumConditions[state.stadium].label.toLowerCase()} conditions">
+    <div class="intro-walkout-side"><strong>${escapeHtml(state.homeTeam.name)}</strong><div class="intro-tunnel-mouth"></div><div class="intro-walkout"></div></div>
+    <div class="intro-walkout-side"><strong>${escapeHtml(state.awayTeam.name)}</strong><div class="intro-tunnel-mouth"></div><div class="intro-walkout"></div></div>
+  </div>`;
+  stage.querySelectorAll('.intro-walkout').forEach((line, side) => {
+    const players = side === 0 ? state.home : state.away;
+    players.forEach((player, index) => {
+      const sprite = document.createElement('canvas');
+      sprite.width = 32;
+      sprite.height = 40;
+      sprite.style.animationDelay = `${index * .18}s`;
+      sprite.style.setProperty('--walk-distance', `${(10 - index) * -28}px`);
+      drawPlayerSprite(sprite.getContext('2d'), player, 16, 18);
+      line.append(sprite);
+    });
+  });
+  const homePlayers = state.mode === 'career'
+    ? state.home.map((player) => player === state.player ? { ...player, position: state.career.position } : player)
+    : state.home;
+  const lineups = [
+    { team: state.homeTeam, groups: groupStartingLineup(homePlayers), side: 'HOME' },
+    { team: state.awayTeam, groups: groupStartingLineup(state.away), side: 'AWAY' },
+  ];
+  const showTeam = (teamIndex) => {
+    const lineup = lineups[teamIndex];
+    title.textContent = `${lineup.side} STARTING XI.`;
+    const coach = teamCoaches[lineup.team.code];
+    if (!coach) throw new Error(`Missing head coach for ${lineup.team.code}`);
+    stage.innerHTML = renderStartingLineup(lineup.team, lineup.groups, coach);
+    dialog.scrollTop = 0;
+    drawPlayerSprite(stage.querySelector('.intro-coach-icon').getContext('2d'), {
+      appearance: { skinTone: '#bd8c68', hairColor: '#3a241c', hairStyle: 'short' },
+      color: '#242b29', accent: '#e9e9df', number: '', keeper: false,
+    }, 16, 18);
+    const sections = [...stage.querySelectorAll('.intro-position-group')];
+    const steps = [];
+    sections.forEach((section, groupIndex) => {
+      section.querySelectorAll('.intro-player').forEach((player) => {
+        steps.push(() => {
+          section.hidden = false;
+          player.hidden = false;
+          stage.querySelector('.intro-player.current')?.classList.remove('current');
+          player.classList.add('current');
+          status.textContent = `${lineup.side} · ${lineup.groups[groupIndex].label}`;
+          player.scrollIntoView({ block: 'nearest' });
+        });
+      });
+    });
+    steps.push(() => {
+      stage.querySelector('.intro-player.current')?.classList.remove('current');
+      const coach = stage.querySelector('.intro-coach');
+      coach.hidden = false;
+      status.textContent = `${lineup.side} · HEAD COACH`;
+      coach.scrollIntoView({ block: 'nearest' });
+    });
+    let step = 0;
+    const reveal = () => {
+      if (step === steps.length) {
+        if (teamIndex === 0) showTeam(1);
+        else finish();
+        return;
+      }
+      steps[step++]();
+      schedule(reveal, step === steps.length ? 2200 : 1000);
+    };
+    reveal();
+  };
+  dialog.showModal();
+  dialog.querySelector('.intro-skip').focus();
+  if (state.sound) {
+    introMusic = createAudioPlayer('/audio/walkout.mp3', 0.65, true);
+    startAudioPlayer(introMusic);
+  }
+  schedule(() => showTeam(0), 5200);
+}
 function setupGame() {
   state.gameFrames.forEach((id) => { if (id !== null) cancelAnimationFrame(id); });
   const canvas=document.querySelector('#pitch'); const ctx=canvas.getContext('2d'); ctx.imageSmoothingEnabled=false;
+  const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
+  const goalkeeperKits=selectGoalkeeperKits(state.homeTeam.color,state.awayTeam.color);
   const makePlayers=(team, own)=>{
     const roster=playerRosters[team.code];
     if(!roster)throw new Error(`Missing player roster for ${team.code}`);
-    return formations.map((p,i)=>({x:i===0?(own?42:918):(own?84+p[0]*330:876-p[0]*330),y:i===0?240:40+p[1]*400,homeX:i===0?(own?42:918):(own?84+p[0]*330:876-p[0]*330),homeY:i===0?240:40+p[1]*400,team,index:i,color:team.color,accent:team.accent,number:String(roster[i].number),name:roster[i].name,appearance:roster[i].appearance,position:roster[i].position,matchStats:createStatLine(),minutesPlayed:0,own,keeper:i===0}));
+    return formations.map((p,i)=>({x:i===0?(own?42:918):(own?84+p[0]*330:876-p[0]*330),y:i===0?240:40+p[1]*400,homeX:i===0?(own?42:918):(own?84+p[0]*330:876-p[0]*330),homeY:i===0?240:40+p[1]*400,team,index:i,color:team.color,accent:team.accent,goalkeeperKit:goalkeeperKits[own?0:1],number:String(roster[i].number),name:roster[i].name,appearance:roster[i].appearance,position:roster[i].position,matchStats:createStatLine(),minutesPlayed:0,own,keeper:i===0}));
   };
   const createBench=(team,own)=>{
     const roster=playerBenches[team.code];
     if(!roster)throw new Error(`Missing substitute roster for ${team.code}`);
     return roster.map((player,index)=>({
       x:own?84:876,y:40+index*55,homeX:own?84:876,homeY:40+index*55,team,index:-1,
-      color:team.color,accent:team.accent,number:String(player.number),name:player.name,
+      color:team.color,accent:team.accent,goalkeeperKit:goalkeeperKits[own?0:1],number:String(player.number),name:player.name,
       appearance:player.appearance,position:player.position,matchStats:createStatLine(),minutesPlayed:0,own,keeper:false,
     }));
   };
@@ -868,27 +1076,25 @@ function setupGame() {
     state.player.name=state.career.name;
     state.player.number=String(state.career.number);
     state.player.appearance={...state.career.appearance};
-  }else if(state.mode==='practice')state.player.name='YOU';
+  }else if(state.mode==='practice'){
+    const team = teams[state.practiceCategory].find((item) => item.code === state.practiceTeam);
+    if (!team) throw new Error(`Unknown training team: ${state.practiceTeam}`);
+    const player = state.practicePlayer === 'career'
+      ? state.career
+      : [...playerRosters[team.code], ...playerBenches[team.code]][state.practicePlayer];
+    if (!player) throw new Error(`Unknown training player: ${state.practicePlayer}`);
+    Object.assign(state.player, {
+      name: player.name, number: String(player.number), position: player.position,
+      appearance: { ...player.appearance }, color: team.color, accent: team.accent,
+      goalkeeperKit: selectGoalkeeperKits(team.color)[0], keeper: player.position === 'GK',
+    });
+  }
   if(state.mode!=='career')state.player.x=418;
   state.ball={x:480,y:240,vx:0,vy:0};state.running=false;
   function drawPlayer(p, selected=false) {
-    const x=Math.round(p.x), y=Math.round(p.y), isKeeper=p.keeper;
+    const x=Math.round(p.x), y=Math.round(p.y);
     if(selected){ctx.fillStyle='rgba(99,221,105,.12)';ctx.fillRect(x-13,y-18,26,37);ctx.strokeStyle='#63dd69';ctx.lineWidth=2;ctx.strokeRect(x-13,y-18,26,37);}
-    ctx.fillStyle='#131916';ctx.fillRect(x-6,y+10,12,4);ctx.fillStyle=p.appearance.skinTone;ctx.fillRect(x-4,y-9,8,7);
-    ctx.fillStyle=p.appearance.hairColor;
-    if(p.appearance.hairStyle==='curls'){ctx.fillRect(x-4,y-11,8,3);ctx.fillRect(x-3,y-12,2,2);ctx.fillRect(x+1,y-12,2,2);}
-    else if(p.appearance.hairStyle==='ponytail'){ctx.fillRect(x-4,y-11,8,2);ctx.fillRect(x+3,y-8,2,5);}
-    else if(p.appearance.hairStyle==='long'){ctx.fillRect(x-4,y-11,8,2);ctx.fillRect(x-4,y-9,2,7);ctx.fillRect(x+2,y-9,2,7);}
-    else if(p.appearance.hairStyle==='braids'){ctx.fillRect(x-4,y-11,8,2);ctx.fillRect(x-5,y-8,2,7);ctx.fillRect(x+3,y-8,2,7);}
-    else if(p.appearance.hairStyle==='fade'){ctx.fillRect(x-4,y-10,8,2);ctx.fillRect(x-4,y-8,1,1);ctx.fillRect(x+3,y-8,1,1);}
-    else if(p.appearance.hairStyle==='shaved'){ctx.fillRect(x-4,y-10,8,1);}
-    else{ctx.fillRect(x-4,y-11,8,2);ctx.fillRect(x-4,y-9,1,2);ctx.fillRect(x+3,y-9,1,2);}
-    ctx.fillStyle=p.color;ctx.fillRect(x-7,y-2,14,12);ctx.fillRect(x-9,y+1,3,6);ctx.fillRect(x+6,y+1,3,6);
-    ctx.fillStyle=p.accent;ctx.fillRect(x-7,y+5,14,2);ctx.fillRect(x-2,y-2,4,9);
-    ctx.fillStyle='#292a29';ctx.fillRect(x-6,y+10,5,6);ctx.fillRect(x+1,y+10,5,6);ctx.fillStyle='#f1eee2';ctx.fillRect(x-7,y+15,6,2);ctx.fillRect(x+1,y+15,7,2);
-    if(isKeeper){ctx.fillStyle='#f0ca4b';ctx.fillRect(x-6,y-2,12,3);}
-    ctx.fillStyle='#fff7df';ctx.font='bold 6px monospace';ctx.textAlign='center';ctx.fillText(p.number,x,y+5);
-    if(isKeeper){ctx.strokeStyle='#f4dc70';ctx.lineWidth=2;ctx.strokeRect(x-10,y-11,20,30);ctx.fillStyle='#f4dc70';ctx.fillRect(x-2,y-16,4,3);}
+    drawPlayerSprite(ctx, p, x, y);
     const label=`#${p.number} ${p.name}`;
     ctx.font='bold 7px monospace';ctx.textAlign='center';
     const labelWidth=Math.min(106,Math.max(38,Math.ceil(ctx.measureText(label).width+8)));
@@ -899,8 +1105,8 @@ function setupGame() {
   }
   function draw() {
     if(state.screen!=='match')return;
-    const w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);ctx.fillStyle='#378351';ctx.fillRect(0,0,w,h);
-    for(let i=0;i<10;i++){ctx.fillStyle=i%2?'#388953':'#3d9057';ctx.fillRect(18+i*92,16,92,h-32);}
+    const w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
+    drawStadiumPitch(ctx,state.stadium,w,h);
     ctx.fillStyle='rgba(18,47,32,.32)';ctx.fillRect(0,0,w,16);ctx.fillRect(0,h-16,w,16);
     const goalTop=GOAL_TOP,goalHeight=GOAL_BOTTOM-GOAL_TOP,goalDepth=18;
     for(const goalX of [0,w-goalDepth]){
@@ -926,6 +1132,7 @@ function setupGame() {
       if(state.chargingAction)state.charge=Math.min(1,(performance.now()-state.chargeStarted)/1300);
       const aim=state.aim;ctx.save();ctx.strokeStyle=state.chargingAction==='pass'?'#92e8cf':'#ffe277';ctx.fillStyle=ctx.strokeStyle;ctx.setLineDash([5,5]);ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(state.ball.x,state.ball.y);ctx.lineTo(aim.x,aim.y);ctx.stroke();ctx.setLineDash([]);ctx.beginPath();ctx.arc(aim.x,aim.y,9,0,Math.PI*2);ctx.moveTo(aim.x-15,aim.y);ctx.lineTo(aim.x+15,aim.y);ctx.moveTo(aim.x,aim.y-15);ctx.lineTo(aim.x,aim.y+15);ctx.stroke();if(state.chargingAction){ctx.fillStyle='#19251b';ctx.fillRect(aim.x-22,aim.y-23,44,5);ctx.fillStyle=state.chargingAction==='pass'?'#92e8cf':'#ffe277';ctx.fillRect(aim.x-21,aim.y-22,42*state.charge,3);}ctx.restore();
     }
+    drawStadiumWeather(ctx,state.stadium,w,h,reducedMotion.matches?0:performance.now());
     state.gameFrames[0]=requestAnimationFrame(draw);
   }
   function offBallTarget(player,direction,hasPossession,ball) {
@@ -967,7 +1174,7 @@ function setupGame() {
     state.lastTouch=team;
     if(team==='home')toast(isCpuVsCpu()?'KEEPER PLAYS TO TEAMMATE':receiver===state.player?'KEEPER PLAYS TO YOU':'KEEPER DISTRIBUTES');
   }
-  function resetAtCenter(keepPlayer=false) { state.keeperPossession=null;state.possessionSide=null;state.possessionPlayer=null;state.lastShotBy=null;state.lastPassBy=null;state.lastAssistBy=null;state.agentPlan=null;state.homeAgentPlan=null;state.agentRequestedAt=0;state.homeAgentRequestedAt=0;state.agentActionId=0;state.homeAgentActionId=0;state.ball={x:480,y:240,vx:0,vy:0};state.home.forEach(p=>{p.x=p.homeX;p.y=p.homeY});state.away.forEach(p=>{p.x=p.homeX;p.y=p.homeY});state.player=keepPlayer?state.home[state.home.indexOf(state.player)]:state.home[state.mode==='career'?careerPlayerIndex():9];if(state.player.keeper){state.player.x=state.attackRight?42:918;state.player.y=240;}else{state.player.x=state.attackRight?418:542;state.player.y=240;}state.facing={x:state.attackRight?1:-1,y:0}; }
+  function resetAtCenter(keepPlayer=false) { state.keeperPossession=null;state.possessionSide=null;state.possessionPlayer=null;state.lastShotBy=null;state.lastPassBy=null;state.lastAssistBy=null;state.agentPlan=null;state.homeAgentPlan=null;state.agentRequestedAt=0;state.homeAgentRequestedAt=0;state.agentActionId=0;state.homeAgentActionId=0;state.ball={x:480,y:240,vx:0,vy:0};state.home.forEach(p=>{p.x=p.homeX;p.y=p.homeY});state.away.forEach(p=>{p.x=p.homeX;p.y=p.homeY});state.player=keepPlayer?state.home[state.home.indexOf(state.player)]:state.home[state.mode==='career'?careerPlayerIndex():9];if(state.player.keeper&&state.mode!=='practice'){state.player.x=state.attackRight?42:918;state.player.y=240;}else{state.player.x=state.attackRight?418:542;state.player.y=240;}state.facing={x:state.attackRight?1:-1,y:0}; }
   function resetAfterGoal(team) {
     if (state.mode === 'practice') {
       state.practiceGoals++;
@@ -1033,10 +1240,12 @@ function setupGame() {
         }
         localStorage.setItem('ppc-career', JSON.stringify(state.career));
       }
-      state.running = true;
-      startStadiumAmbience();
-      overlay?.classList.add('hidden');
-      if (button) button.innerHTML = 'RESUME MATCH <span>→</span>';
+      showSubstitutions(substitutions.changes, () => {
+        state.running = true;
+        startStadiumAmbience();
+        overlay?.classList.add('hidden');
+        if (button) button.innerHTML = 'RESUME MATCH <span>→</span>';
+      });
     }, 1250);
   }
   function deliverAiSetPiece(kind,side,taker){
@@ -1090,25 +1299,60 @@ function setupGame() {
     state.homeAgentActionId=state.homeAgentRequestedAt;
     const subNotice=substitutions.failed?' · SUBSTITUTION FAILED':substitutions.applied?` · ${substitutions.applied} SUBSTITUTION${substitutions.applied===1?'':'S'}`:'';
     toast(`${kind} · ${receiver==='home'?state.homeTeam.name:state.awayTeam.name}${subNotice}`);
-    setTimeout(()=>{
-      if(state.screen!=='match'||state.time>=5400)return;
-      if(kind==='CORNER'||kind==='THROW-IN'){
-        if(receiver==='away'||isCpuVsCpu())deliverAiSetPiece(kind,receiver,player);
-      }
-      state.running=true;
-    },500);
+    const halfAtRestart=state.halftimeReached;
+    showSubstitutions(substitutions.changes, () => {
+      setTimeout(()=>{
+        if(!canvas.isConnected||state.screen!=='match'||state.time>=5400||state.halftimeReached!==halfAtRestart)return;
+        if(kind==='CORNER'||kind==='THROW-IN'){
+          if(receiver==='away'||isCpuVsCpu())deliverAiSetPiece(kind,receiver,player);
+        }
+        state.running=true;
+      },500);
+    });
   }
   function applyQueuedSubstitutions(){
-    let substitutionsApplied=0;
+    const changes=[];
     let substitutionsFailed=0;
     for(const side of ['home','away']){
       const pending=state.pendingSubs[side];
       if(!pending)continue;
       state.pendingSubs[side]=null;
-      if(applySubstitution(side,pending.outIndex,pending.benchIndex))substitutionsApplied++;
+      const substitution=applySubstitution(side,pending.outIndex,pending.benchIndex);
+      if(substitution)changes.push({ ...substitution, team: state[`${side}Team`] });
       else substitutionsFailed++;
     }
-    return {applied:substitutionsApplied,failed:substitutionsFailed};
+    return {applied:changes.length,failed:substitutionsFailed,changes};
+  }
+  function showSubstitutions(changes, onComplete = () => {}) {
+    if (!changes.length) { onComplete(); return; }
+    const screen = document.querySelector('#substitution-screen');
+    let index = 0;
+    const showNext = () => {
+      if (!canvas.isConnected || state.screen !== 'match') return;
+      if (index === changes.length) {
+        screen.hidden = true;
+        screen.replaceChildren();
+        onComplete();
+        return;
+      }
+      const { outgoing, replacement, team } = changes[index++];
+      screen.innerHTML = `<div class="substitution-board">
+        <div class="substitution-heading">SUBSTITUTION <span></span></div>
+        <div class="substitution-players">
+          <div class="substitution-player incoming"><small>▲ PLAYER ON</small><div class="substitution-digits" aria-hidden="true"></div><strong></strong></div>
+          <div class="substitution-player outgoing"><small>▼ PLAYER OFF</small><div class="substitution-digits" aria-hidden="true"></div><strong></strong></div>
+        </div></div>`;
+      screen.querySelector('.substitution-heading span').textContent = team.name;
+      for (const [selector, player] of [['.incoming', replacement], ['.outgoing', outgoing]]) {
+        const element = screen.querySelector(selector);
+        element.querySelector('strong').textContent = player.name;
+        element.querySelector('.substitution-digits').innerHTML = digitalNumber(player.number);
+        element.setAttribute('aria-label', `${selector === '.incoming' ? 'Player on' : 'Player off'}: number ${player.number}, ${player.name}`);
+      }
+      screen.hidden = false;
+      setTimeout(showNext, 3000);
+    };
+    showNext();
   }
   function update(t){
     if(state.screen!=='match')return;
@@ -1138,7 +1382,7 @@ function setupGame() {
         dy/=len;
         if(dx||dy)state.facing={x:dx,y:dy};
         const careerPace=state.mode==='career'?(careerAttribute('PACE',careerAttribute('REFLEXES',80))/80):1;
-        if(p.keeper){
+        if(p.keeper&&state.mode!=='practice'){
           p.x=state.attackRight?42:918;
           p.y=Math.max(174,Math.min(306,p.y+dy*3.4*dt*careerPace));
         }else{
@@ -1447,6 +1691,7 @@ function setupGame() {
         if(overlay?.querySelector('h2'))overlay.querySelector('h2').textContent='HALF TIME.';
         if(overlay?.querySelector('p'))overlay.querySelector('p').textContent='Switching ends. Second half kickoff.';
         const button=document.querySelector('#start-playing');if(button)button.innerHTML='START SECOND HALF <span>→</span>';
+        showSubstitutions(substitutions.changes);
       }
       if(state.time>=5400&&!state.mode.includes('practice')){
         state.running=false;stopStadiumAmbience();
@@ -1460,6 +1705,7 @@ function setupGame() {
     }state.last=t;state.gameFrames[1]=requestAnimationFrame(update);}
   draw();state.gameFrames[1]=requestAnimationFrame(update);
   document.querySelector('#start-playing').addEventListener('click',()=>{
+    if(document.querySelector('#substitution-screen:not([hidden])'))return;
     if(state.time>=5400){
       state.running=false;stopStadiumAmbience();stopCommentary();stopMatchEffects();
       state.screen=state.mode==='career'?'career':state.mode==='practice'?'practice':'home';renderScreen();return;
@@ -1511,6 +1757,7 @@ function setupGame() {
     if(action){const key=action.dataset.touchAction==='shot'?' ':'x';window.dispatchEvent(new KeyboardEvent('keyup',{key,code:action.dataset.touchAction==='shot'?'Space':'KeyX'}));}
   });
   canvas.setAttribute('tabindex','0');
+  if (state.mode !== 'practice') showMatchIntro();
 }
 
 app.addEventListener('input',(event)=>{
@@ -1545,8 +1792,44 @@ app.addEventListener('input',(event)=>{
 });
 app.addEventListener('change',(event)=>{
   const control=event.target;
+  if (control.matches('[data-stadium]')) {
+    if (!Object.hasOwn(stadiumConditions, control.value)) throw new Error(`Unknown stadium condition: ${control.value}`);
+    state.stadium = control.value;
+    saveSettings();
+    updateStadiumDisplay();
+    return;
+  }
+  if (state.screen === 'practice') {
+    if (control.matches('[data-practice-category]')) {
+      if (!Object.hasOwn(teams, control.value)) throw new Error(`Unknown training category: ${control.value}`);
+      state.practiceCategory = control.value;
+      state.practiceTeam = teams[control.value][0].code;
+      state.practicePlayer = 0;
+      practiceScreen();
+    } else if (control.matches('[data-practice-team]')) {
+      if (!teams[state.practiceCategory].some((team) => team.code === control.value)) throw new Error(`Unknown training team: ${control.value}`);
+      state.practiceTeam = control.value;
+      state.practicePlayer = 0;
+      practiceScreen();
+    } else if (control.matches('[data-practice-player]')) {
+      if (control.value === 'career') {
+        state.practicePlayer = 'career';
+        return;
+      }
+      const index = Number(control.value);
+      const players = [...playerRosters[state.practiceTeam], ...playerBenches[state.practiceTeam]];
+      if (!Number.isInteger(index) || !players[index]) throw new Error(`Unknown training player: ${control.value}`);
+      state.practicePlayer = index;
+    }
+    return;
+  }
   if(state.screen!=='career')return;
-  if(control.matches('[data-career-name]')){
+  if(control.matches('[data-career-club]')){
+    if(!teams.clubs.some((team)=>team.name===control.value))throw new Error(`Unknown career club: ${control.value}`);
+    state.career.club=control.value;
+    saveCareer();
+    renderScreen();
+  }else if(control.matches('[data-career-name]')){
     state.career.name=normalizeCareerName(control.value)||defaultCareer.name;
     control.value=state.career.name;
     saveCareer();
@@ -1597,6 +1880,7 @@ app.addEventListener('click',(event)=>{
 });
 const actionForKey=(e)=>e.code==='Space'||e.key===' '||e.key==='Spacebar'?'shot':e.key.toLowerCase()==='x'?'pass':null;
 window.addEventListener('keydown',(e)=>{
+  if(document.querySelector('#match-intro[open]'))return;
   if(e.key==='Escape'&&state.screen==='match'&&state.time<5400){e.preventDefault();toggleGamePause();return;}
   if(state.screen==='match'&&isCpuVsCpu()){
     if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();

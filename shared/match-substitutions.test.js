@@ -19,3 +19,13 @@ test('a subbed-off player is marked unavailable and cannot re-enter', () => {
   assert.equal(secondSubstitution, null);
   assert.equal(players[1].name, 'Teammate');
 });
+
+test('a goalkeeper replacement keeps the goalkeeper kit', () => {
+  const players = [{ name: 'Keeper', keeper: true, goalkeeperKit: '#f6d94a' }];
+  const bench = [{ name: 'Reserve', position: 'GK' }];
+
+  const { replacement } = applyPlayerSubstitution(players, bench, 0, 0);
+
+  assert.equal(replacement.keeper, true);
+  assert.equal(replacement.goalkeeperKit, '#f6d94a');
+});

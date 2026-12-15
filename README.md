@@ -14,12 +14,19 @@ npm run dev
 ## Play
 
 - Use the home dashboard to choose a friendly, training, or career match.
-- Configure men's international, women's international, or Manchester City, Real Madrid, Barcelona, PSG, Arsenal, and Bayern Munich teams, match mode, and AI difficulty before kickoff.
-- Every player has an overhead jersey-number and name label. Club numbers follow current 2026/27 squad listings. Men's international numbers use the 2026 World Cup squads (Nigeria uses the 2025 AFCON); European women's numbers use the 2025 Euros, and the US, Brazil, Japan, and Canada use their 2024 Olympic squads. Pixel-art skin tones and hairstyles are stylized approximations of the players' public appearance, not portraits.
+- Build and customize your career player with 20 hairstyles and a live preview of their in-game appearance, shirt number, and position.
+- Choose any of the 20 clubs for your career; changing clubs keeps your existing career progress.
+- Configure men's international, women's international, or 20 European club teams, match mode, and AI difficulty before kickoff. International selections include the top 20 from the [men's live ranking](https://www.fussball-wm.eu/en/world-ranking) on 14 December 2026 and the [women's ranking](https://www.fussball-wm.eu/en/womens-world-ranking) on 7 December 2026, while retaining existing teams. The clubs are based on the [UEFA five-year ranking on 10 December 2026](https://sport.sky.it/calcio/ranking-uefa-2026-2027-club), with Juventus replacing Club Brugge. Existing Brugge careers continue at Juventus.
+- Every player has an overhead jersey-number and name label. Club squads and numbers are 2026/27 snapshots, not live updates. Men's international numbers use the 2026 World Cup squads (Nigeria uses the 2025 AFCON); European women's numbers use the 2025 Euros, and the US, Brazil, Japan, and Canada use their 2024 Olympic squads. Pixel-art skin tones and hairstyles are stylized approximations of the players' public appearance, not portraits.
+- Goalkeepers wear distinct kit colors selected to contrast with the teams and each other.
+- Choose sunny, cloudy, rain, snow, or night under **Stadium Conditions** in kickoff, career, or training. The selection is saved and changes visuals only.
 - Choose **CPU vs CPU** to watch the tactical agents control both teams; pause or exit the match at any time.
+- Matches begin with both teams walking out to the supplied track, followed by the home and away starting lineups and their real coaches (December 2026 snapshot). Select **Skip to match** to go straight to kickoff. The track respects the game sound setting and stops at kickoff.
+- In training, select any available team and a starter, substitute, or your career player to control. The new international squads use recent national-team call-ups; their starting XIs, detailed positions, appearances, and any missing shirt numbers are game estimates.
 - Move with **WASD** or **arrow keys**, move your mouse to aim, hold **Space** to charge a shot, hold **X** to charge a pass, and switch players with **Tab**. Longer holds add power.
 - Control automatically switches to a home-team AI player when they gain possession, including when a teammate receives your pass.
 - Pause with the clearly labeled button beside **Exit Match**, or press **Escape**.
+- In the pause menu, queue substitutions for either team. They take effect at the next restart or half-time, with a board showing the incoming player in green and the outgoing player in red.
 - Cycle **Rookie → Pro → Legend** during a match with the **AI · [DIFFICULTY] ↻** button. Higher modes increase opponent speed and pressing, goalkeeper reactions and reach, and the opponent agent's shot power. The selection is saved for your next match.
 - On touch screens, use the on-pitch directional pad and pass/shoot buttons; tap or drag on the pitch to aim.
 - Both teams use role-based off-ball movement: defenders hold and shift their line, midfielders support passing lanes, forwards make runs, and the nearest player presses or recovers. The opponent requests tactical plans from `POST /api/agent`; CPU vs CPU mode requests plans for both teams. The same endpoint is available through the Vite dev server, and local AI movement remains available if the API is offline.

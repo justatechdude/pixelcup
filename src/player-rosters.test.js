@@ -1,6 +1,41 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { playerBenches, playerRosters } from './player-rosters.js';
+import { additionalClubs, additionalClubSquads } from './european-clubs.js';
+import { additionalInternationalTeams, additionalInternationalSquads } from './international-teams.js';
+import { teamCoaches } from './team-coaches.js';
+
+test('the top 20 men and women have complete squads without replacing existing teams', () => {
+  const men = ['ESP', 'ARG', 'FRA', 'ENG', 'PRT', 'BRA', 'MAR', 'BEL', 'NED', 'COL', 'GER', 'SUI', 'MEX', 'ITA', 'USA', 'CRO', 'JPN', 'SEN', 'NOR', 'URU'];
+  const women = ['ESW', 'ENW', 'DEW', 'USW', 'JPW', 'FRW', 'BRW', 'CAW', 'NLW', 'SEW', 'DKW', 'KPW', 'NOW', 'ITW', 'AUW', 'ISW', 'IRW', 'BEW', 'CNW', 'KRW'];
+  const additions = [...additionalInternationalTeams.international, ...additionalInternationalTeams.women];
+  assert.equal(new Set(additions.map(({ code }) => code)).size, additions.length);
+  assert.deepEqual(Object.keys(additionalInternationalSquads).sort(), additions.map(({ code }) => code).sort());
+  for (const code of [...men, ...women, 'NGA']) {
+    assert.equal(playerRosters[code]?.length, 11, `Missing starters for ${code}`);
+    assert.equal(playerBenches[code]?.length, 7, `Missing bench for ${code}`);
+  }
+  for (const code of Object.keys(playerRosters)) {
+    assert.ok(teamCoaches[code], `Missing coach for ${code}`);
+  }
+});
+
+test('all fourteen additional clubs have distinct, complete squads', () => {
+  assert.equal(additionalClubs.length, 14);
+  assert.equal(new Set(additionalClubs.map((club) => club.code)).size, 14);
+  assert.deepEqual(Object.keys(additionalClubSquads).sort(), additionalClubs.map((club) => club.code).sort());
+  for (const { code } of additionalClubs) {
+    assert.equal(playerRosters[code].length, 11);
+    assert.equal(playerBenches[code].length, 7);
+  }
+});
+
+test('Juventus replaces Club Brugge with a playable squad', () => {
+  assert.ok(additionalClubs.some(({ code, name }) => code === 'JUV' && name === 'Juventus'));
+  assert.ok(!additionalClubs.some(({ code }) => code === 'BRU'));
+  assert.equal(playerRosters.JUV[0].name, 'Vicario');
+  assert.ok(playerRosters.JUV.some(({ name }) => name === 'Yıldız'));
+});
 
 test('every selectable team has eleven players with valid names, numbers, and appearance data', () => {
   for (const [teamCode, roster] of Object.entries(playerRosters)) {

@@ -1,3 +1,6 @@
+import { additionalClubSquads } from './european-clubs.js';
+import { additionalInternationalSquads } from './international-teams.js';
+
 const appearancePresets = {
   A: { skinTone: '#e8c4a4', hairColor: '#a8753c', hairStyle: 'short' },
   B: { skinTone: '#d9b08f', hairColor: '#34261e', hairStyle: 'short' },
@@ -307,3 +310,10 @@ export const playerRosters = Object.fromEntries(
 export const playerBenches = Object.fromEntries(
   Object.entries(benchData).map(([teamCode, players]) => [teamCode, createPlayers(teamCode, players, benchPositions[teamCode])]),
 );
+
+for (const [teamCode, squad] of Object.entries({ ...additionalClubSquads, ...additionalInternationalSquads })) {
+  const players = createPlayers(teamCode, squad, squad.map((player) => player[3]));
+  if (players.length !== 18) throw new Error(`Incomplete squad for ${teamCode}`);
+  playerRosters[teamCode] = players.slice(0, 11);
+  playerBenches[teamCode] = players.slice(11);
+}
