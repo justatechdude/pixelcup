@@ -9,9 +9,12 @@ test('there are ten drills and each includes the controlled player', () => {
 });
 
 test('fouls map to no card, yellow or red', () => {
-  assert.equal(decideFoulCard('normal', 0.1), 'none');
-  assert.equal(decideFoulCard('normal', 0.7), 'yellow');
-  assert.equal(decideFoulCard('reckless', 0.99), 'red');
+  assert.equal(decideFoulCard('normal', 0.84), 'none');
+  assert.equal(decideFoulCard('normal', 0.85), 'yellow');
+  assert.equal(decideFoulCard('normal', 0.997), 'red');
+  assert.equal(decideFoulCard('reckless', 0.64), 'none');
+  assert.equal(decideFoulCard('reckless', 0.65), 'yellow');
+  assert.equal(decideFoulCard('reckless', 0.98), 'red');
 });
 
 test('penalties are only possible inside the defending box', () => {

@@ -98,6 +98,7 @@ test('ceremony script references each earned award, actual rival and winning tea
   assert.equal(scene.scene, 'awards');
   assert.match(scene.lines[1].text, /BALLON D'OR.*Player.*Rival/);
   assert.match(scene.lines[2].text, /Club.*COPA DEL REY/);
+  assert.match(awardScene([awards[1]], 'Player').lines[0].text, /Club, please come to the stage/);
 });
 
 test('ceremonies remain queued until their season ends, including mixed and older queues', () => {

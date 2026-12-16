@@ -1,6 +1,6 @@
 import { drawPlayerSprite } from './player-sprite.js';
 
-function formalPlayer(ctx, appearance, x, y, holdingTrophy) {
+export function drawFormalPlayer(ctx, appearance, x, y, holdingTrophy = false) {
   const R = (color, dx, dy, width, height) => {
     ctx.fillStyle = color;
     ctx.fillRect(x + dx, y + dy, width, height);
@@ -54,6 +54,17 @@ function formalPlayer(ctx, appearance, x, y, holdingTrophy) {
   }
 }
 
+export function drawCeremonyPresenter(ctx, x, y, scale = 1) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  drawFormalPlayer(ctx, { skinTone: '#7a4a35', hairColor: '#2b1b14', hairStyle: 'short' }, 0, 0);
+  ctx.fillStyle = '#7a4a35'; ctx.fillRect(8, 14, 8, 4);
+  ctx.fillStyle = '#222222'; ctx.fillRect(13, 6, 3, 10);
+  ctx.fillStyle = '#d9503f'; ctx.fillRect(12, 4, 5, 4);
+  ctx.restore();
+}
+
 export function drawBallonCeremony(canvas, frame, playerAppearance, time) {
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
@@ -92,7 +103,8 @@ export function drawBallonCeremony(canvas, frame, playerAppearance, time) {
   ctx.font = 'bold 22px monospace';
   ctx.fillStyle = '#f6e8be';
   ctx.fillText(String(frame.rank).padStart(2, '0'), 10, 105);
-  formalPlayer(ctx, winner ? playerAppearance : frame.appearance, 126, 43, winner);
+  drawCeremonyPresenter(ctx, 75, 71, .48);
+  drawFormalPlayer(ctx, winner ? playerAppearance : frame.appearance, 126, 43, winner);
   if (winner && Math.sin(time * 4) > .97) {
     ctx.globalAlpha = .22;
     R('#fff9dc', 0, 0, 192, 120);

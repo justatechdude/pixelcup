@@ -24,7 +24,7 @@ export function getTrainingScenario(id) {
 
 // Chooses a card for a foul; reckless challenges are punished harder.
 export function decideFoulCard(severity, random = Math.random()) {
-  const [yellowAt, redAt] = severity === 'reckless' ? [0.3, 0.9] : [0.65, 0.98];
+  const [yellowAt, redAt] = severity === 'reckless' ? [0.65, 0.98] : [0.85, 0.997];
   if (random < yellowAt) return 'none';
   return random < redAt ? 'yellow' : 'red';
 }

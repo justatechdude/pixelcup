@@ -30,6 +30,10 @@ export const EXTRA_TIME_END = 7200;
 export const EXTRA_TIME_HALF = 6300;
 export const REGULATION_END = 5400;
 
+export function matchClockAdvance(realSeconds, matchEnd) {
+  return realSeconds * (matchEnd > REGULATION_END ? 20 : 22.5);
+}
+
 // Returns who is ahead after a shootout kick, or null when it is still open.
 export function shootoutWinner(goals, taken, kicksEach = 5) {
   const [homeGoals, awayGoals] = goals;

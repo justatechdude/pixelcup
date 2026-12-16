@@ -205,7 +205,9 @@ export function availableAwardCeremonies(career) {
 
 export function awardScene(awards, playerName) {
   const season = awards[0].season;
-  const lines = [{ who: 'PRESENTER', text: `Season ${season}: ${playerName}, please come to the stage!` }];
+  const lines = [{ who: 'PRESENTER', text: awards[0].kind === 'team'
+    ? `Season ${season}: ${awards[0].winner.team}, please come to the stage!`
+    : `Season ${season}: ${playerName}, please come to the stage!` }];
   for (const award of awards) {
     if (award.kind === 'team') {
       lines.push({ who: 'CAPTAIN', text: `${award.winner.team} brought home ${award.name}. This belongs to the whole team!` });

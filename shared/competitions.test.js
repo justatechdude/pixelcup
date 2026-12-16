@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { careerCompetition, shootoutWinner } from './competitions.js';
+import { careerCompetition, EXTRA_TIME_END, EXTRA_TIME_HALF, matchClockAdvance, REGULATION_END, shootoutWinner } from './competitions.js';
+
+test('regulation takes four active minutes and extra time adds ninety seconds', () => {
+  assert.equal(matchClockAdvance(120, REGULATION_END), REGULATION_END / 2);
+  assert.equal(matchClockAdvance(240, REGULATION_END), REGULATION_END);
+  assert.equal(matchClockAdvance(45, EXTRA_TIME_HALF), EXTRA_TIME_HALF - REGULATION_END);
+  assert.equal(matchClockAdvance(45, EXTRA_TIME_END), EXTRA_TIME_END - EXTRA_TIME_HALF);
+  assert.equal((matchClockAdvance(240, REGULATION_END) + matchClockAdvance(90, EXTRA_TIME_END)) / 60, 120);
+});
 
 test('career fixtures include knockout tournaments and domestic cups', () => {
   const club = (matchday, flag = '🇬🇧') => careerCompetition({ season: 2, matchday, international: false, flag });

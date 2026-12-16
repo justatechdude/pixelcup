@@ -10,9 +10,10 @@ import { calculateMatchXp } from '../shared/career-xp.js';
 import { renderCareerRecords } from './career-records-view.js';
 import { availableAwardCeremonies, awardScene, ballonCountdown, competitionStage, decideLeagueChampion, decideSeasonAwards, teamTrophyForMatch } from '../shared/career-awards.js';
 import { drawBallonCeremony } from './ballon-ceremony.js';
+import { ceremonyLineup, drawAwardCeremony } from './award-ceremony.js';
 import { decideFoulCard, getTrainingScenario, isInPenaltyBox, trainingScenarios } from '../shared/training-scenarios.js';
 import { applyPlayerSubstitution, chooseAutoSubstitution } from '../shared/match-substitutions.js';
-import { careerCompetition, shootoutWinner, EXTRA_TIME_END, EXTRA_TIME_HALF } from '../shared/competitions.js';
+import { careerCompetition, matchClockAdvance, shootoutWinner, EXTRA_TIME_END, EXTRA_TIME_HALF } from '../shared/competitions.js';
 import { getSetPieceTarget } from '../shared/set-pieces.js';
 import { playerBenches, playerRosters } from './player-rosters.js';
 import { digitalNumber } from './substitution-board.js';
@@ -23,6 +24,7 @@ import { escapeHtml, groupStartingLineup, renderStartingLineup } from './match-i
 import { teamCoaches } from './team-coaches.js';
 import { stadiumConditions, drawStadiumPitch, drawStadiumWeather } from './stadium-conditions.js';
 import { createAgentPlan } from '../shared/agent-core.js';
+import { simulateRemainingMatch } from '../shared/simulate-match.js';
 
 const GOAL_TOP = 480 * .39;
 const GOAL_BOTTOM = 480 * .61;
@@ -354,6 +356,7 @@ function renderPauseHub(tab = state.pauseTab) {
   <div class="pause-panel">${panel}</div>
   <div class="pause-hub-footer">
     ${state.fullTime ? '<button type="button" class="pixel-button" data-pause-exit>VIEW RESULTS <span>→</span></button>' : `<button type="button" class="pixel-button" data-pause-resume>RESUME MATCH <span>→</span></button>
+    <button type="button" class="exit-match" data-pause-sim>SIM TO END</button>
     <button type="button" class="exit-match" data-pause-exit>EXIT MATCH</button>`}
   </div>`;
 }
@@ -535,6 +538,7 @@ function completeCareerMatch() {
     player: recordedPlayer && recordedPlayer.minutesPlayed > 0 ? { ...recordedPlayer.matchStats } : null,
     rating: recordedPlayer ? calculatePerformanceRating(recordedPlayer.matchStats, recordedPlayer.minutesPlayed) : null,
     playerRole: state.career.role, bestGoalDistance: recordedPlayer?.bestGoalDistance || 0, international: state.career.international,
+    startingXI: state.startingXI, coach: teamCoaches[state.homeTeam.code],
     rivalTeams: [state.homeTeam.code, state.awayTeam.code],
     rivals: ['home', 'away'].flatMap((side) => [...state[side], ...state.bench[side], ...state.sentOff[side]]
       .filter((player) => !player.isCareer && player.minutesPlayed > 0)
@@ -768,7 +772,7 @@ function setAgentStatus(message, online = false) {
   status.classList.toggle('offline', !online);
 }
 function toggleGamePause() {
-  if (state.screen !== 'match' || state.fullTime) return;
+  if (state.screen !== 'match' || state.fullTime || state.shootout) return;
   if (document.querySelector('#match-intro[open]')) return;
   if (document.querySelector('#substitution-screen:not([hidden])')) return;
   state.running = !state.running;
@@ -1293,15 +1297,7 @@ function drawStoryScene(canvas, scene, t, team, extra = {}) {
   };
   const me = (x, y) => sprite(x, y, state.career.appearance, String(state.career.number));
   if (scene === 'awards') {
-    R('#191523', 0, 0, 192, 96); R('#443652', 0, 9, 192, 48); R('#8e7045', 0, 65, 192, 31);
-    R('#c8a448', 12, 14, 168, 3); R('#c8a448', 12, 14, 3, 43); R('#c8a448', 177, 14, 3, 43);
-    R('#f4d57a', 88, 17, 16, 3); R('#e4b93b', 91, 20, 10, 10); R('#a77824', 94, 30, 4, 6); R('#e4b93b', 89, 36, 14, 3);
-    R('#3a3042', 75, 67, 42, 13); R('#d6b85f', 79, 67, 34, 2);
-    const hop = Math.abs(Math.sin(t * 3)) * 2;
-    me(96, 61 - hop);
-    const colors = ['#e0b43c', '#f2f0e5', '#d9503f'];
-    for (let i = 0; i < 32; i++) R(colors[i % colors.length], (i * 43 + Math.sin(t + i) * 5 + 192) % 192, (t * 15 + i * 19) % 96, 2, 2);
-    if (Math.sin(t * 5) > .96) { ctx.globalAlpha = .3; R('#fff', 0, 0, 192, 96); ctx.globalAlpha = 1; }
+    drawAwardCeremony(canvas, t, state.career.appearance, extra.lineup);
   } else if (scene === 'celebrate') {
     drawStadiumBackdrop(R);
     const hop = (i) => -Math.abs(Math.sin(t * 6 + i)) * 9;
@@ -1372,6 +1368,19 @@ function showCutscene({ title, scene, lines }, onDone, opts = {}) {
   document.body.append(dialog);
   dialog.showModal();
   const canvas = dialog.querySelector('canvas');
+  if (scene === 'awards') {
+    canvas.setAttribute('role', 'img');
+    const lineup = opts.extra?.lineup;
+    canvas.setAttribute('aria-label', lineup
+      ? `Presenter, ${lineup.coach} and starting team in suits: ${lineup.players.map((player) => player.name).join(', ')}`
+      : `Presenter and ${state.career.name} in suits on the award stage`);
+    if (lineup) {
+      const caption = document.createElement('p');
+      caption.className = 'ceremony-lineup';
+      caption.textContent = `STARTING XI: ${lineup.players.map((player) => player.name).join(' · ')} | COACH: ${lineup.coach}`;
+      canvas.after(caption);
+    }
+  }
   const team = opts.team || interviewTeams('pre')[0];
   let raf, typer, closed = false, step = 0, full = '', choiceValue;
   const frame = (ts) => { drawStoryScene(canvas, scene, ts / 1000, team, opts.extra); raf = requestAnimationFrame(frame); };
@@ -1518,7 +1527,7 @@ function showBallonCeremony(award, done) {
     reveal.querySelector('small').textContent = winner ? 'THE WINNER · #1' : `VOTING RESULTS · #${finalist.rank}`;
     reveal.querySelector('strong').textContent = finalist.name;
     reveal.querySelector('span').textContent = `${finalist.team} · ${finalist.score} ${award.unit}`;
-    canvas.setAttribute('aria-label', winner ? `${finalist.name} in a suit holding the Ballon d'Or` : `${finalist.name}, ranked ${finalist.rank}, in a suit`);
+    canvas.setAttribute('aria-label', winner ? `Presenter and ${finalist.name} in suits; ${finalist.name} holds the Ballon d'Or` : `Presenter and ${finalist.name}, ranked ${finalist.rank}, in suits`);
     next.textContent = winner ? 'CONTINUE ▶' : 'NEXT NOMINEE ▶';
     if (!winner) timer = setTimeout(() => { index++; show(); }, 2400);
   };
@@ -1547,8 +1556,15 @@ function showPendingAwards(done) {
     showBallonCeremony(awards[ballonIndex], () => removeAwards([awards[ballonIndex]]));
     return;
   }
-  const team = [...teams.clubs, ...teams.international].find((item) => item.name === awards[0].winner.team);
-  showCutscene(awardScene(awards, state.career.name), () => removeAwards(awards), { team, skippable: true });
+  const award = awards[0];
+  const team = [...teams.clubs, ...teams.international].find((item) => item.name === award.winner.team);
+  if (!team && award.kind === 'team') console.warn(`No roster available for ceremony team: ${award.winner.team}`);
+  const lineup = award.kind === 'team' && team
+    ? ceremonyLineup(award, state.career.records, playerRosters[team.code], teamCoaches[team.code], state.career, careerPlayerIndex())
+    : null;
+  const script = awardScene([award], state.career.name);
+  if (award.kind === 'team' && !team) script.lines.unshift({ who: 'PRESENTER', text: `The starting lineup for ${award.winner.team} is unavailable in this save.` });
+  showCutscene(script, () => removeAwards([award]), { team, skippable: true, extra: { lineup } });
 }
 function beginCareerMatch() {
   showPendingAwards(() => {
@@ -1756,6 +1772,7 @@ function setupGame() {
     });
     if (player.position === 'GK') state.player.position = 'CM';
   }
+  state.startingXI=state.home.map(({name,appearance})=>({name,appearance:{...appearance}}));
   const allHome=state.home,allAway=state.away;
   if(state.mode==='practice'){state.practiceUser=state.player;}
   else if(state.mode!=='career')state.player.x=418;
@@ -2344,14 +2361,14 @@ function setupGame() {
     const carrier=state.possessionSide&&state.possessionSide!==side?state.possessionPlayer:null;
     if(!carrier||carrier.keeper)return false;
     const dx=carrier.x-q.x,dy=carrier.y-q.y,distance=Math.hypot(dx,dy);
-    if(distance<22||distance>54||Math.random()>.03*dt)return false;
+    if(distance<22||distance>54||Math.random()>.003*dt)return false;
     Object.assign(q,{slideDir:{x:dx/distance,y:dy/distance},slideUntil:now+420,slideReadyAt:now+2800,slideHit:false});
     return true;
   }
   function tryAiFoul(q,side){
     const carrier=state.possessionSide&&state.possessionSide!==side?state.possessionPlayer:null;
-    if(!carrier||carrier.keeper||Math.hypot(carrier.x-q.x,carrier.y-q.y)>34||Math.random()>.0025)return false;
-    return callFoul(q,carrier,Math.random()<.3?'reckless':'normal');
+    if(!carrier||carrier.keeper||Math.hypot(carrier.x-q.x,carrier.y-q.y)>34||Math.random()>.00025)return false;
+    return callFoul(q,carrier,Math.random()<.15?'reckless':'normal');
   }
   function resolveSlide(p,side){
     if(p.slideHit)return;
@@ -2461,8 +2478,9 @@ function setupGame() {
       if(cpuVsCpuMatch)requestAgentPlan(t,'home');
       const seconds=Math.min((t-(state.last||t))/1000,.05);
       const dt=seconds*60;
-      state.time+=seconds*15;
-      [...state.home,...state.away].forEach((player)=>{player.minutesPlayed+=seconds*.25;});
+      const matchSeconds=state.mode==='practice'?seconds*15:matchClockAdvance(seconds,state.matchEnd);
+      state.time+=matchSeconds;
+      [...state.home,...state.away].forEach((player)=>{player.minutesPlayed+=matchSeconds/60;});
       const shown=Math.min(state.matchEnd,Math.floor(state.time));
       const mm=String(Math.floor(shown/60)).padStart(2,'0');
       const ss=String(shown%60).padStart(2,'0');
@@ -2926,6 +2944,19 @@ function setupGame() {
       return;
     }
     if(button.hasAttribute('data-pause-resume')){toggleGamePause();return;}
+    if(button.hasAttribute('data-pause-sim')){
+      const substitutions=applyQueuedSubstitutions();
+      if(substitutions.failed){toast('SUBSTITUTION FAILED · CHECK TEAM MANAGEMENT');renderPauseHub('team');return;}
+      const previousHomeScore=state.score[0];
+      simulateRemainingMatch(state);
+      if(state.mode==='career')state.career.goals+=state.score[0]-previousHomeScore;
+      document.querySelector('#score-home').textContent=state.score[0];
+      document.querySelector('#score-away').textContent=state.score[1];
+      document.querySelector('#match-time').textContent=`${Math.floor(state.time/60)}:00`;
+      document.querySelector('.score-time small').textContent='FULL TIME';
+      endMatch();
+      return;
+    }
     if(button.hasAttribute('data-pause-exit'))exitMatch();
   });
   document.querySelector('#pause-game').addEventListener('click',toggleGamePause);
