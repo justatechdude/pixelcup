@@ -2,6 +2,8 @@ export const careerHairStyles = [
   'short', 'fade', 'curls', 'braids', 'long', 'ponytail', 'shaved',
   'dreads', 'freeforms', 'wolf-cut', 'bald', 'afro', 'twists', 'cornrows',
   'buzz-cut', 'mohawk', 'undercut', 'side-part', 'bun', 'bob',
+  'high-top', 'flat-top', 'faux-hawk', 'pompadour', 'quiff', 'spiky',
+  'fringe', 'curtains', 'box-braids', 'space-buns',
 ];
 export const careerFacialHairStyles = [
   'clean-shaven','stubble','light-stubble','short-beard','full-beard','goatee',
@@ -51,19 +53,29 @@ export function drawPlayerSprite(ctx, player, x, y) {
   else if(player.appearance.hairStyle==='side-part'){ctx.fillRect(x-4,y-11,8,2);ctx.fillRect(x-4,y-9,3,2);ctx.fillRect(x+1,y-9,3,1);}
   else if(player.appearance.hairStyle==='bun'){ctx.fillRect(x-4,y-11,8,2);ctx.fillRect(x+2,y-14,4,4);ctx.fillRect(x-4,y-9,1,2);}
   else if(player.appearance.hairStyle==='bob'){ctx.fillRect(x-5,y-11,10,2);ctx.fillRect(x-5,y-9,2,5);ctx.fillRect(x+3,y-9,2,5);ctx.fillRect(x-3,y-9,2,1);}
+  else if(player.appearance.hairStyle==='high-top'){ctx.fillRect(x-4,y-15,8,6);ctx.fillRect(x-3,y-16,6,1);}
+  else if(player.appearance.hairStyle==='flat-top'){ctx.fillRect(x-5,y-14,10,5);ctx.fillRect(x-4,y-15,8,1);}
+  else if(player.appearance.hairStyle==='faux-hawk'){ctx.fillRect(x-4,y-11,8,2);ctx.fillRect(x-2,y-14,4,3);ctx.fillRect(x-1,y-16,2,2);}
+  else if(player.appearance.hairStyle==='pompadour'){ctx.fillRect(x-4,y-12,8,3);ctx.fillRect(x-3,y-15,7,3);ctx.fillRect(x-1,y-16,5,1);}
+  else if(player.appearance.hairStyle==='quiff'){ctx.fillRect(x-4,y-11,8,2);ctx.fillRect(x-3,y-14,6,3);ctx.fillRect(x+1,y-16,3,2);}
+  else if(player.appearance.hairStyle==='spiky'){ctx.fillRect(x-4,y-11,8,2);ctx.fillRect(x-4,y-14,2,3);ctx.fillRect(x-1,y-16,2,5);ctx.fillRect(x+2,y-13,2,2);}
+  else if(player.appearance.hairStyle==='fringe'){ctx.fillRect(x-4,y-12,8,3);ctx.fillRect(x-4,y-9,6,2);ctx.fillRect(x+3,y-9,1,1);}
+  else if(player.appearance.hairStyle==='curtains'){ctx.fillRect(x-4,y-12,8,3);ctx.fillRect(x-4,y-9,3,3);ctx.fillRect(x+1,y-9,3,3);}
+  else if(player.appearance.hairStyle==='box-braids'){ctx.fillRect(x-4,y-12,8,3);ctx.fillRect(x-5,y-9,2,7);ctx.fillRect(x-2,y-9,1,4);ctx.fillRect(x+1,y-9,1,5);ctx.fillRect(x+3,y-9,2,7);}
+  else if(player.appearance.hairStyle==='space-buns'){ctx.fillRect(x-4,y-11,8,2);ctx.fillRect(x-6,y-15,4,4);ctx.fillRect(x+2,y-15,4,4);}
   else if(player.appearance.hairStyle!=='bald'){ctx.fillRect(x-4,y-11,8,2);ctx.fillRect(x-4,y-9,1,2);ctx.fillRect(x+3,y-9,1,2);}
   const facialHair=player.appearance.facialHair||'clean-shaven';
   ctx.fillStyle=player.appearance.hairColor;
-  if(facialHair==='stubble'){ctx.fillRect(x-3,y-4,1,1);ctx.fillRect(x+2,y-4,1,1);ctx.fillRect(x-2,y-2,1,1);ctx.fillRect(x,y-2,1,1);ctx.fillRect(x+2,y-2,1,1);}
-  else if(facialHair==='light-stubble'){ctx.fillRect(x-3,y-4,1,1);ctx.fillRect(x+2,y-4,1,1);ctx.fillRect(x-1,y-2,1,1);ctx.fillRect(x+1,y-2,1,1);}
-  else if(facialHair==='short-beard'){ctx.fillRect(x-4,y-4,1,3);ctx.fillRect(x+3,y-4,1,3);ctx.fillRect(x-3,y-2,6,2);}
-  else if(facialHair==='full-beard'){ctx.fillRect(x-4,y-5,1,4);ctx.fillRect(x+3,y-5,1,4);ctx.fillRect(x-3,y-3,6,4);ctx.fillRect(x-2,y+1,4,1);}
-  else if(facialHair==='goatee'){ctx.fillRect(x-2,y-5,4,1);ctx.fillRect(x-1,y-2,2,3);ctx.fillRect(x-2,y+1,4,1);}
-  else if(facialHair==='mustache'){ctx.fillRect(x-3,y-5,2,1);ctx.fillRect(x+1,y-5,2,1);ctx.fillRect(x-1,y-4,2,1);}
-  else if(facialHair==='chevron'){ctx.fillRect(x-3,y-5,2,1);ctx.fillRect(x+2,y-5,2,1);ctx.fillRect(x-2,y-4,4,1);ctx.fillRect(x-1,y-3,2,1);}
-  else if(facialHair==='handlebar'){ctx.fillRect(x-4,y-5,2,1);ctx.fillRect(x+3,y-5,2,1);ctx.fillRect(x-2,y-5,4,2);ctx.fillRect(x-4,y-6,1,1);ctx.fillRect(x+3,y-6,1,1);}
-  else if(facialHair==='van-dyke'){ctx.fillRect(x-3,y-5,2,1);ctx.fillRect(x+2,y-5,2,1);ctx.fillRect(x-1,y-2,2,3);ctx.fillRect(x-2,y+1,4,1);}
-  else if(facialHair==='chin-strap'){ctx.fillRect(x-4,y-5,1,3);ctx.fillRect(x+3,y-5,1,3);ctx.fillRect(x-3,y-2,6,2);ctx.fillRect(x-2,y+1,4,1);}
+  if(facialHair==='stubble'){ctx.fillRect(x-3,y-4,1,1);ctx.fillRect(x+2,y-4,1,1);ctx.fillRect(x-2,y-3,1,1);ctx.fillRect(x,y-3,1,1);ctx.fillRect(x+2,y-3,1,1);}
+  else if(facialHair==='light-stubble'){ctx.fillRect(x-3,y-4,1,1);ctx.fillRect(x-2,y-3,1,1);ctx.fillRect(x+1,y-3,1,1);}
+  else if(facialHair==='short-beard'){ctx.fillRect(x-4,y-5,1,2);ctx.fillRect(x+3,y-5,1,2);ctx.fillRect(x-3,y-4,6,2);}
+  else if(facialHair==='full-beard'){ctx.fillRect(x-4,y-5,8,2);ctx.fillRect(x-3,y-3,6,1);}
+  else if(facialHair==='goatee'){ctx.fillRect(x-2,y-5,4,1);ctx.fillRect(x-1,y-3,2,1);}
+  else if(facialHair==='mustache'){ctx.fillRect(x-2,y-4,4,1);}
+  else if(facialHair==='chevron'){ctx.fillRect(x-3,y-5,6,1);ctx.fillRect(x-2,y-4,4,1);}
+  else if(facialHair==='handlebar'){ctx.fillRect(x-3,y-4,6,1);ctx.fillRect(x-4,y-5,1,1);ctx.fillRect(x+3,y-5,1,1);}
+  else if(facialHair==='van-dyke'){ctx.fillRect(x-3,y-5,2,1);ctx.fillRect(x+1,y-5,2,1);ctx.fillRect(x-1,y-3,2,1);}
+  else if(facialHair==='chin-strap'){ctx.fillRect(x-4,y-5,1,2);ctx.fillRect(x+3,y-5,1,2);ctx.fillRect(x-3,y-3,6,1);}
   const shirtColor=isKeeper?(player.goalkeeperKit || selectGoalkeeperKits(player.color)[0]):player.color;
   const trimColor=isKeeper?'#242c2b':player.accent;
   ctx.fillStyle=shirtColor;ctx.fillRect(x-7,y-2,14,12);ctx.fillRect(x-9,y+1,3,6);ctx.fillRect(x+6,y+1,3,6);

@@ -95,6 +95,16 @@
 .big-avatar[data-hair-style=undercut]:after{top:10px;height:13px;width:42px;left:25px}
 .big-avatar[data-hair-style=side-part]:after{height:16px;clip-path:polygon(0 0,100% 0,100% 65%,60% 65%,48% 30%,30% 100%,0 100%)}
 .big-avatar[data-hair-style=bun]:after{box-shadow:19px -8px 0 -2px var(--career-hair,#3a241c)}
+.big-avatar[data-hair-style=high-top]:after{top:4px;height:24px;clip-path:polygon(10% 5%,90% 5%,100% 100%,0 100%)}
+.big-avatar[data-hair-style=flat-top]:after{top:7px;height:21px;clip-path:polygon(0 0,100% 0,95% 100%,5% 100%)}
+.big-avatar[data-hair-style=faux-hawk]:after{top:4px;height:25px;clip-path:polygon(35% 0,65% 0,70% 55%,100% 70%,95% 100%,5% 100%,0 70%,30% 55%)}
+.big-avatar[data-hair-style=pompadour]:after{top:4px;height:25px;clip-path:polygon(15% 20%,30% 0,90% 0,100% 35%,95% 100%,5% 100%,0 40%)}
+.big-avatar[data-hair-style=quiff]:after{top:4px;height:25px;clip-path:polygon(10% 50%,35% 25%,75% 20%,95% 0,100% 100%,0 100%)}
+.big-avatar[data-hair-style=spiky]:after{top:3px;height:27px;clip-path:polygon(0 40%,8% 10%,23% 45%,40% 0,52% 42%,76% 10%,82% 45%,100% 25%,95% 100%,5% 100%)}
+.big-avatar[data-hair-style=fringe]:after{height:20px;clip-path:polygon(0 0,100% 0,100% 70%,80% 70%,80% 100%,0 100%)}
+.big-avatar[data-hair-style=curtains]:after{height:26px;clip-path:polygon(0 0,100% 0,100% 100%,70% 100%,53% 35%,47% 35%,30% 100%,0 100%)}
+.big-avatar[data-hair-style=box-braids]:after{height:45px;clip-path:polygon(0 0,100% 0,100% 100%,82% 100%,82% 35%,70% 35%,70% 65%,60% 65%,60% 35%,40% 35%,40% 65%,30% 65%,30% 35%,18% 35%,18% 100%,0 100%)}
+.big-avatar[data-hair-style=space-buns]:after{top:5px;height:24px;clip-path:polygon(0 0,28% 0,32% 40%,68% 40%,72% 0,100% 0,100% 100%,0 100%)}
 .big-avatar span{position:relative;z-index:3}
 @media(max-width:790px){.career-custom-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){.career-customization{padding:12px}.career-custom-fields{gap:8px}.career-custom-fields label{font-size:12px}}

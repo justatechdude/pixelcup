@@ -110,7 +110,7 @@ test('complete league tables show clearly labeled reference zones, while partial
   assert.equal((html.match(/class="records-zone-champions"/g) || []).length, 4);
   assert.equal((html.match(/class="records-zone-europa"/g) || []).length, 1);
   assert.equal((html.match(/class="records-zone-relegation"/g) || []).length, 3);
-  assert.match(html, /Illustrative positions only\. Qualification and relegation are not yet simulated/);
+  assert.match(html, /European places follow the final league table\. Promotions and relegations show completed saved season outcomes/);
   const partial = renderCareerRecords({ season: 1, records: [], simulatedFixtures: fixtures.slice(0, 9) }, 1);
-  assert.doesNotMatch(partial, /REFERENCE PLACES/);
+  assert.doesNotMatch(partial, /EUROPEAN PLACES/);
 });

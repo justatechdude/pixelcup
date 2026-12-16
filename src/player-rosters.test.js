@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { playerBenches, playerRosters } from './player-rosters.js';
+import { careerHairStyles } from './player-sprite.js';
 import { additionalClubs, additionalClubSquads } from './european-clubs.js';
 import { additionalInternationalTeams, additionalInternationalSquads } from './international-teams.js';
 import { teamCoaches } from './team-coaches.js';
@@ -106,7 +107,7 @@ test('every selectable team has eleven players with valid names, numbers, and ap
       assert.ok(Number.isInteger(number) && number >= 1 && number <= 99, `${teamCode} has an invalid shirt number`);
       assert.match(appearance.skinTone, /^#[\da-f]{6}$/i, `${teamCode} has an invalid skin tone`);
       assert.match(appearance.hairColor, /^#[\da-f]{6}$/i, `${teamCode} has an invalid hair color`);
-      assert.ok(['short', 'fade', 'curls', 'braids', 'ponytail', 'long', 'shaved'].includes(appearance.hairStyle), `${teamCode} has an invalid hair style`);
+      assert.ok(careerHairStyles.includes(appearance.hairStyle), `${teamCode} has an invalid hair style`);
     }
   }
 });
@@ -128,7 +129,7 @@ test('every selectable team has seven real bench players with unique names, numb
       assert.ok(Number.isInteger(number) && number >= 1 && number <= 99, `${teamCode} has an invalid substitute number`);
       assert.match(appearance.skinTone, /^#[\da-f]{6}$/i, `${teamCode} has an invalid substitute skin tone`);
       assert.match(appearance.hairColor, /^#[\da-f]{6}$/i, `${teamCode} has an invalid substitute hair color`);
-      assert.ok(['short', 'fade', 'curls', 'braids', 'ponytail', 'long', 'shaved'].includes(appearance.hairStyle), `${teamCode} has an invalid substitute hair style`);
+      assert.ok(careerHairStyles.includes(appearance.hairStyle), `${teamCode} has an invalid substitute hair style`);
     }
   }
 });

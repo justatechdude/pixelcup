@@ -50,8 +50,12 @@ test('full career season saves a complete double round robin for every league', 
 test('career competitions use league rounds and separate tournament breaks', () => {
   const options = { season: 1, scheduleVersion: 2, league: 'BUNDESLIGA', leagueSize: 18, flag: '🇩🇪' };
   assert.deepEqual(careerCompetition({ ...options, matchday: 1, international: false }), { name: 'BUNDESLIGA', knockout: false });
-  assert.deepEqual(careerCompetition({ ...options, matchday: FULL_SEASON_BREAKS[1], international: true }), { name: 'WORLD CUP QUALIFIER', knockout: false });
+  for (const matchday of FULL_SEASON_BREAKS.slice(0, 3)) {
+    assert.deepEqual(careerCompetition({ ...options, matchday, international: true }), { name: 'WORLD CUP', knockout: false });
+  }
+  assert.deepEqual(careerCompetition({ ...options, matchday: FULL_SEASON_BREAKS[3], international: true }), { name: 'WORLD CUP', knockout: true });
   assert.deepEqual(careerCompetition({ ...options, matchday: FULL_SEASON_BREAKS[7], international: true }), { name: 'WORLD CUP', knockout: true });
+  assert.deepEqual(careerCompetition({ ...options, season: 2, matchday: FULL_SEASON_BREAKS[1], international: true }), { name: 'WORLD CUP QUALIFIER', knockout: false });
   const lastRounds = Array.from({ length: FULL_SEASON_MATCHDAYS }, (_, index) => index + 1).filter((day) => leagueRound(day) > 34);
   assert.equal(lastRounds.length, 4);
   for (const day of lastRounds) assert.equal(careerCompetition({ ...options, matchday: day, international: false }).name, 'FRIENDLY');

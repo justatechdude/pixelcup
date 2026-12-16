@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { careerHairStyles, drawPlayerSprite, selectGoalkeeperKits } from './player-sprite.js';
+import { careerFacialHairStyles, careerHairStyles, drawPlayerSprite, selectGoalkeeperKits } from './player-sprite.js';
 
 function renderSprite(player) {
   const operations = [];
@@ -11,6 +11,17 @@ function renderSprite(player) {
   };
   drawPlayerSprite(ctx, player, 26, 25);
   return operations;
+}
+
+function renderedPixels(operations) {
+  const pixels = new Map();
+  for (const [type, color, x, y, width, height] of operations) {
+    if (type !== 'fill') continue;
+    for (let px = x; px < x + width; px++) {
+      for (let py = y; py < y + height; py++) pixels.set(`${px},${py}`, color);
+    }
+  }
+  return pixels;
 }
 
 test('player sprite reflects appearance, shirt number, and goalkeeper position', () => {
@@ -26,17 +37,36 @@ test('player sprite reflects appearance, shirt number, and goalkeeper position',
   assert.ok(renderSprite({ ...player, keeper: true }).some(([type]) => type === 'stroke'));
 });
 
-test('all twenty career hairstyles have distinct shapes, including a bald option', () => {
+test('all thirty career hairstyles have distinct visible shapes, including a bald option', () => {
   const player = {
     appearance: { skinTone: '#123456', hairColor: '#abcdef' },
     color: '#112233', accent: '#ffffff', number: '42', keeper: false,
   };
-  assert.equal(careerHairStyles.length, 20);
+  assert.equal(careerHairStyles.length, 30);
   const shapes = careerHairStyles.map((hairStyle) =>
-    renderSprite({ ...player, appearance: { ...player.appearance, hairStyle } })
-      .filter(([type, color]) => type === 'fill' && color === player.appearance.hairColor));
-  assert.equal(new Set(shapes.map(JSON.stringify)).size, 20);
+    [...renderedPixels(renderSprite({ ...player, appearance: { ...player.appearance, hairStyle } }))]
+      .filter(([, color]) => color === player.appearance.hairColor).map(([point]) => point).sort());
+  assert.equal(new Set(shapes.map(JSON.stringify)).size, 30);
   assert.deepEqual(shapes[careerHairStyles.indexOf('bald')], []);
+});
+
+test('facial hair remains visible and distinct at the bottom of the face', () => {
+  const player = {
+    appearance: { skinTone: '#123456', hairColor: '#abcdef', hairStyle: 'bald', facialHair: 'clean-shaven' },
+    color: '#112233', accent: '#ffffff', number: '42', keeper: false,
+  };
+  const clean = renderedPixels(renderSprite(player));
+  const shapes = careerFacialHairStyles.filter((style) => style !== 'clean-shaven').map((facialHair) => {
+    const pixels = renderedPixels(renderSprite({ ...player, appearance: { ...player.appearance, facialHair } }));
+    const changed = [...pixels].filter(([point, color]) => clean.get(point) !== color);
+    assert.ok(changed.length, `${facialHair} must remain visible`);
+    assert.ok(changed.every(([point]) => {
+      const [x, y] = point.split(',').map(Number);
+      return x >= 22 && x <= 29 && y >= 20 && y <= 22;
+    }), `${facialHair} must stay on the lower face`);
+    return changed.map(([point]) => point).sort();
+  });
+  assert.equal(new Set(shapes.map(JSON.stringify)).size, shapes.length);
 });
 
 test('goalkeeper kits differ from both teams and each other, even with yellow and green teams', () => {

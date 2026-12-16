@@ -15,7 +15,7 @@ npm run dev
 
 - Use the home dashboard to choose a friendly, training, or career match.
 - Regulation matches take four minutes of active play. A tied knockout match adds 90 seconds of extra time, plus any shootout; stoppages and pauses add real time.
-- Build and customize your career player with 20 hairstyles and a live preview of their in-game appearance, shirt number, and position.
+- Build and customize your career player with 30 hairstyles and a live preview of their in-game appearance, shirt number, and position.
 - Choose any of 114 clubs for your career; changing clubs keeps your existing career progress. Clubs are grouped into the Premier League, Serie A, La Liga, Bundesliga, Ligue 1, and Liga Portugal.
 - Configure men's international, women's international, or the six domestic leagues for exhibition, and choose match mode and AI difficulty before kickoff. International selections include the top 20 from the [men's live ranking](https://www.fussball-wm.eu/en/world-ranking) on 14 December 2026 and the [women's ranking](https://www.fussball-wm.eu/en/womens-world-ranking) on 7 December 2026, while retaining existing teams. Existing Club Brugge careers continue at Juventus.
 - Exhibition also has a Rest of World category with 13 clubs from outside the six domestic leagues that entered the 2026/27 Champions League league phase, plus 120 second-division clubs. In new-format careers the second divisions are simulated alongside each matchday and their saved tables drive three-team promotion and relegation at season end. Relegated player-clubs receive three top-flight offers selected by the player's recent match ratings.

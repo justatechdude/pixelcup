@@ -35,10 +35,8 @@ export function careerCompetition({ season, matchday, international, flag, sched
       }
       return { name: 'FRIENDLY', knockout: false };
     }
-    slot = international
-      ? ((season - 1) % 4 === 0 ? WORLD_CUP_SLOTS : NATIONAL_SLOTS)[index]
-      : CLUB_SLOTS[index];
-    if (slot === 'league') slot = 'friendly';
+    if ((season - 1) % 4 === 0) return { name: 'WORLD CUP', knockout: index >= 3 };
+    slot = NATIONAL_SLOTS[index];
   } else {
     const slots = international ? ((season - 1) % 4 === 0 ? WORLD_CUP_SLOTS : NATIONAL_SLOTS) : CLUB_SLOTS;
     slot = slots[(matchday - 1) % slots.length];
