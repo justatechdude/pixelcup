@@ -4,6 +4,8 @@ import { chooseKeeperReceiver } from '../shared/keeper-pass.js';
 import { calculatePerformanceRating, createStatLine, recordStat, resolveGoalAssist, resolveGoalScorer } from '../shared/match-stats.js';
 import { attributeValue, availablePoints, sanitizeUpgrades, upgradeAttribute } from '../shared/career-attributes.js';
 import { overallRating } from '../shared/career-rating.js';
+import { buildPostInterview, buildPreInterview, clampFans, fanRapportChange, interviewXpBonus } from '../shared/interviews.js';
+import { LOAN_MATCHES, STATUS_LABELS, averageRating, buildMoveLines, buildOfferMeeting, buildStatusMeeting, buildWindowMeeting, evaluateOffer, evaluateStanding, nextSquadStatus, pickCutscene, pickOffers, SQUAD_STATUSES } from '../shared/story.js';
 import { calculateMatchXp } from '../shared/career-xp.js';
 import { decideFoulCard, getTrainingScenario, isInPenaltyBox, trainingScenarios } from '../shared/training-scenarios.js';
 import { applyPlayerSubstitution, chooseAutoSubstitution } from '../shared/match-substitutions.js';
@@ -128,7 +130,7 @@ const defaultCareer = {
   name: 'Rookie', number: 10, appearance: defaultCareerAppearance, club: 'Manchester City', level: 1, xp: 20, goals: 0, role: 'attacker',
   position: 'ST', style: 'st-0', season: 1, matchday: 1, appearances: 0,
   international: false, internationalCaps: 0, storyBeat: 0,
-  careerStats: { keyPasses: 0, clearances: 0, saves: 0 }, upgrades: {},
+  careerStats: { keyPasses: 0, clearances: 0, saves: 0 }, upgrades: {}, fans: 50, form: [], ratings: [], loan: null, pendingWindow: null, status: 'rotation',
 };
 function normalizeCareerName(value) {
   return typeof value === 'string' ? value.replace(/[<>]/g, '').trim().slice(0, 18) : '';
@@ -160,6 +162,12 @@ function loadCareer(rawSave) {
       club: teams.clubs.some((team) => team.name === club) ? club : defaultCareer.club,
       careerStats: { ...defaultCareer.careerStats, ...saved.careerStats },
       upgrades: sanitizeUpgrades(saved.upgrades),
+      fans: clampFans(Number.isFinite(saved.fans) ? saved.fans : 50),
+      ratings: Array.isArray(saved.ratings) ? saved.ratings.filter((r) => Number.isFinite(r)).slice(-6) : [],
+      loan: saved.loan && Number.isInteger(saved.loan.matchesLeft) && teams.clubs.some((t) => t.name === saved.loan.parent) ? { parent: saved.loan.parent, matchesLeft: saved.loan.matchesLeft } : null,
+      status: SQUAD_STATUSES.includes(saved.status) ? saved.status : 'rotation',
+      pendingWindow: saved.pendingWindow === 'winter' || saved.pendingWindow === 'summer' ? saved.pendingWindow : null,
+      form: Array.isArray(saved.form) ? saved.form.filter((r) => ['W', 'D', 'L'].includes(r)).slice(-5) : [],
     };
   } catch (error) {
     console.warn('Career save could not be loaded; starting a new career.', error);
@@ -486,6 +494,10 @@ function updateStamina(p,moving,dt) {
   if(p.stamina>45)p.tiredWarned=false;
 }
 function careerPlayerIndex() { return ({GK:0,LWB:1,LB:1,CB:2,RB:4,RWB:4,LM:5,CDM:6,CM:7,CAM:8,RM:8,LW:9,ST:10,CF:10,RW:9})[state.career.position]??9; }
+let pendingTone = null;
+let lastMatchRating = null;
+let pendingStatusChange = null;
+const pendingMoves = [];
 function nextCareerCompetition() {
   return careerCompetition({ season: state.career.season, matchday: state.career.matchday, international: state.career.international, flag: state.career.international ? '' : careerClub().flag });
 }
@@ -497,15 +509,31 @@ function completeCareerMatch() {
   else{
     state.career.appearances++;
     const me=state.home.find((q)=>q.isCareer);
-    const reward=calculateMatchXp({role:state.career.role,stats:me?.matchStats||{},won,drew:state.score[0]===state.score[1]&&!won,goalsConceded:state.score[1],redCard:!!me&&state.sentOff.home.some((e)=>(e.player||e)===me)});
-    toast(`+${reward} XP · ${state.career.role.toUpperCase()}`);
+    const drew0=state.score[0]===state.score[1]&&!won;
+    const outcome0=won?'win':drew0?'draw':'loss';
+    const reward0=calculateMatchXp({role:state.career.role,stats:me?.matchStats||{},won,drew:state.score[0]===state.score[1]&&!won,goalsConceded:state.score[1],redCard:!!me&&state.sentOff.home.some((e)=>(e.player||e)===me)});
+    const reward=Math.max(5,reward0+interviewXpBonus(pendingTone,outcome0));
+    toast(`+${reward} XP · ${state.career.role.toUpperCase()}${pendingTone?` (${reward-reward0>=0?'+':''}${reward-reward0} PRESS)`:''}`);
     const levelBefore=state.career.level;
     state.career.xp+=reward;while(state.career.xp>=100){state.career.level++;state.career.xp-=100;}
     if(state.career.level>levelBefore)setTimeout(()=>toast(`LEVEL UP! ${state.career.level-levelBefore} UPGRADE POINT${state.career.level-levelBefore>1?'S':''} · OPEN CAREER`),1800);
     if(state.career.international)state.career.internationalCaps++;
   }
+  state.career.form=[...(state.career.form||[]),won?'W':state.score[0]===state.score[1]?'D':'L'].slice(-5);
+  pendingTone=null;
+  const meRated=state.home.find((q)=>q.isCareer);
+  lastMatchRating=meRated&&!state.careerSuspendedMatch&&!state.career.international?calculatePerformanceRating(meRated.matchStats,meRated.minutesPlayed):null;
+  if(lastMatchRating!=null)state.career.ratings=[...(state.career.ratings||[]),lastMatchRating].slice(-6);
+  if(lastMatchRating!=null){const prev=state.career.status||'rotation',next=nextSquadStatus({status:prev,ratings:state.career.ratings});state.career.status=next;if(next!==prev)pendingStatusChange={from:prev,to:next,avg:averageRating(state.career.ratings),club:state.career.club};}
+  if(state.career.loan&&!state.career.international&&!state.careerSuspendedMatch){
+    state.career.loan.matchesLeft--;
+    if(state.career.loan.matchesLeft<=0){const parent=state.career.loan.parent;state.career.loan=null;pendingMoves.push({kind:'return',from:state.career.club,to:parent});moveCareerClub(parent);}
+  }
+  const playedMatchday=state.career.matchday;
   const criterion=callupCriterion();
   if(!state.career.international&&!state.career.internationalCalled&&state.career.appearances>=3&&state.career.level>=3&&criterion.value>=criterion.required){state.career.international=true;state.career.internationalCalled=true;state.career.storyBeat=1;toast('SCOUTED · NATIONAL TEAM CALL-UP!');}
+  if(playedMatchday===4)state.career.pendingWindow='winter';
+  if(playedMatchday===8)state.career.pendingWindow='summer';
   state.career.matchday++;
   if(state.career.matchday>8){state.career.matchday=1;state.career.season++;if(state.career.season===2&&state.career.level>=2)state.career.storyBeat=2;if(state.career.season>=3)state.career.storyBeat=3;}
   saveCareer();
@@ -869,7 +897,7 @@ function careerScreen() {
   const builder=`<section class="player-builder"><div class="builder-heading"><div><span class="eyebrow">BUILD YOUR PLAYER</span><h2>CHOOSE YOUR GAME.</h2></div><span class="builder-save">SAVED TO CAREER <i>●</i></span></div><div class="builder-label">POSITION GROUP</div><div class="builder-tabs">${Object.entries(careerBuilds).map(([id,item])=>`<button class="builder-tab ${id===state.career.role?'selected':''}" data-career-role="${id}">${item.label}</button>`).join('')}</div><div class="builder-label position-label">POSITION</div><div class="position-tabs">${role.positions.map(pos=>`<button class="position-tab ${pos===state.career.position?'selected':''}" data-career-position="${pos}">${pos}</button>`).join('')}</div><div class="builder-label style-label">${state.career.position} PLAYSTYLE PROFILES <small>THREE CAREER BUILDS FOR THIS POSITION</small></div><div class="profile-options">${profiles.map((item,index)=>`<button class="profile-option ${item.id===state.career.style?'selected':''}" data-career-style="${item.id}"><span class="profile-option-top"><small>STYLE 0${index+1}</small><i>${item.id===state.career.style?'SELECTED':'PICK STYLE'}</i></span><b>${item.name}</b><span class="profile-tagline">${item.tagline}</span><span class="profile-highlights"><i class="ovr-chip">OVR ${overallRating(state.career.role,careerValues(item))}</i>${role.stats.slice(0,3).map((stat,i)=>`<i>${stat.slice(0,3)} ${item.values[i]}</i>`).join('')}</span></button>`).join('')}</div></section>`;
   const customization=`<section class="career-customization" aria-label="Customize your player"><div class="builder-heading"><div><span class="eyebrow">PLAYER IDENTITY</span><h2>MAKE IT YOURS.</h2></div><span class="builder-save">SAVED TO CAREER <i>●</i></span></div><div class="career-custom-fields"><label>PLAYER NAME<input data-career-name type="text" maxlength="18" autocomplete="nickname" value="${careerName}"></label><label>SHIRT NUMBER<input data-career-number type="number" min="1" max="99" step="1" value="${state.career.number}"></label><label>SKIN TONE<input data-career-appearance="skinTone" type="color" aria-label="Skin tone" value="${appearance.skinTone}"></label><label>HAIR COLOR<input data-career-appearance="hairColor" type="color" aria-label="Hair color" value="${appearance.hairColor}"></label><label>HAIRSTYLE<select data-career-appearance="hairStyle">${careerHairStyles.map(style=>`<option value="${style}" ${appearance.hairStyle===style?'selected':''}>${style.replaceAll('-', ' ').toUpperCase()}</option>`).join('')}</select></label></div><p class="career-custom-note">Your name, number, and look appear on your player in career matches.</p></section>`;
   const reputation=Math.min(100,state.career.level*12+state.career.goals*8);
-  view.innerHTML=`<div class="sub-screen career-screen"><div class="sub-heading"><div><div class="eyebrow">YOUR STORY, YOUR WAY</div><h1>ONE KICK AT A TIME.</h1><p>Season ${state.career.season} · Matchday ${state.career.matchday} · ${nextCareerCompetition().name}${nextCareerCompetition().knockout?' · KNOCKOUT':''} · ${stage}${state.career.suspension?' · 🟥 SUSPENDED NEXT MATCH':''}</p></div><span class="sub-stamp">SZN<br><b>${String(state.career.season).padStart(2,'0')}</b></span></div>${savesPanel}${builder}${customization}<div class="career-overview"><article class="player-card"><span class="card-tag">PLAYER PROFILE <b>ACTIVE</b></span><div id="career-player-preview" class="big-avatar" data-hair-style="${appearance.hairStyle}" style="--career-skin:${appearance.skinTone};--career-hair:${appearance.hairColor}"><span id="career-player-preview-initial">${careerInitial}</span></div><h2 id="career-player-preview-name">${careerName.toUpperCase()}</h2><span id="career-shirt-preview" class="career-shirt-number">#${state.career.number}</span><span class="player-position">${state.career.position} <i>·</i> ${profile.name.toUpperCase()}</span><span class="player-club">${state.career.international?'🇺🇸 NATIONAL TEAM · ':''}${escapeHtml(state.career.club.toUpperCase())}</span><div class="career-ovr"><b>${careerOverall()}</b><span>OVERALL</span></div><div class="career-attributes">${role.stats.map((label,i)=>`<div class="career-attribute"><span>${label}</span><div class="attribute-meter"><i style="width:${attributeValue(profile.values[i],state.career.upgrades,label)}%"></i></div><b>${attributeValue(profile.values[i],state.career.upgrades,label)}</b>${upgradePoints>0?`<button class="attr-up" data-career-upgrade="${label}" aria-label="Upgrade ${label}">+</button>`:'<i></i>'}</div>`).join('')}</div>${upgradePoints>0?`<div class="upgrade-points">★ ${upgradePoints} UPGRADE POINT${upgradePoints>1?'S':''} · PICK AN ATTRIBUTE (+2)</div>`:''}<div class="level-line"><span>LEVEL ${state.career.level}</span><span>${state.career.xp} / 100 XP</span></div><div class="xp-track"><i style="width:${state.career.xp}%"></i></div><p class="career-record">${state.career.appearances} APPS · ${state.career.goals} GOALS · ${state.career.internationalCaps} CAPS</p></article><div class="career-right"><article class="objective-card"><div class="objective-label"><span>✳ &nbsp; THE STORY SO FAR</span><span>${stage}</span></div><h2>${state.career.international?'A CALL FROM THE NATIONAL TEAM.':'A CITY, A CLUB, A DREAM.'}</h2><p>${story}</p><div class="objective-progress"><span>CALL-UP TARGET · ${criterion.label}</span><b>${Math.min(criterion.value,criterion.required)} <i>/ ${criterion.required}</i></b></div><div class="progress-track"><i style="width:${Math.min(100,criterion.value/criterion.required*100)}%"></i></div><div class="objective-progress"><span>LEVEL 3 · THREE APPEARANCES</span><b>LV ${state.career.level} <i>· ${state.career.appearances}/3 APP</i></b></div></article><article class="journey-card"><span class="card-tag">SEASON ${state.career.season} · ${escapeHtml(state.career.club.toUpperCase())}</span><div class="journey-stages"><div class="stage ${state.career.season===1?'active':''}"><b>01</b><span>ACADEMY</span><i>${state.career.season>1?'COMPLETE':'8 MATCHDAYS'}</i></div><div class="stage ${state.career.season===2?'active':''}"><b>02</b><span>FIRST TEAM</span><i>SEASON 2</i></div><div class="stage ${state.career.season>=3?'active':''}"><b>03</b><span>PIXEL CUP</span><i>SEASON 3</i></div><div class="stage ${state.career.international?'active':''}"><b>★</b><span>INTERNATIONAL</span><i>${state.career.international?'CALLED UP':`LV 3 + 3 APPS + ${criterion.required} ${criterion.label}`}</i></div></div></article><button class="pixel-button career-match-button" data-action="career-match">${state.career.international?'PLAY INTERNATIONAL MATCH':'PLAY CLUB MATCH'} <span>→</span></button></div></div></div>`;
+  view.innerHTML=`<div class="sub-screen career-screen"><div class="sub-heading"><div><div class="eyebrow">YOUR STORY, YOUR WAY</div><h1>ONE KICK AT A TIME.</h1><p>Season ${state.career.season} · Matchday ${state.career.matchday} · ${nextCareerCompetition().name}${nextCareerCompetition().knockout?' · KNOCKOUT':''} · ${stage}${state.career.suspension?' · 🟥 SUSPENDED NEXT MATCH':''}</p></div><span class="sub-stamp">SZN<br><b>${String(state.career.season).padStart(2,'0')}</b></span></div>${savesPanel}${builder}${customization}<div class="career-overview"><article class="player-card"><span class="card-tag">PLAYER PROFILE <b>ACTIVE</b></span><div id="career-player-preview" class="big-avatar" data-hair-style="${appearance.hairStyle}" style="--career-skin:${appearance.skinTone};--career-hair:${appearance.hairColor}"><span id="career-player-preview-initial">${careerInitial}</span></div><h2 id="career-player-preview-name">${careerName.toUpperCase()}</h2><span id="career-shirt-preview" class="career-shirt-number">#${state.career.number}</span><span class="player-position">${state.career.position} <i>·</i> ${profile.name.toUpperCase()}</span><span class="player-club">${state.career.international?'🇺🇸 NATIONAL TEAM · ':''}${escapeHtml(state.career.club.toUpperCase())}</span><div class="career-ovr"><b>${careerOverall()}</b><span>OVERALL</span></div><div class="career-attributes">${role.stats.map((label,i)=>`<div class="career-attribute"><span>${label}</span><div class="attribute-meter"><i style="width:${attributeValue(profile.values[i],state.career.upgrades,label)}%"></i></div><b>${attributeValue(profile.values[i],state.career.upgrades,label)}</b>${upgradePoints>0?`<button class="attr-up" data-career-upgrade="${label}" aria-label="Upgrade ${label}">+</button>`:'<i></i>'}</div>`).join('')}</div>${upgradePoints>0?`<div class="upgrade-points">★ ${upgradePoints} UPGRADE POINT${upgradePoints>1?'S':''} · PICK AN ATTRIBUTE (+2)</div>`:''}<div class="level-line"><span>LEVEL ${state.career.level}</span><span>${state.career.xp} / 100 XP</span></div><div class="xp-track"><i style="width:${state.career.xp}%"></i></div><p class="career-record">SQUAD ${STATUS_LABELS[state.career.status]||'ROTATION PLAYER'}${state.career.loan?` · ON LOAN FROM ${escapeHtml(state.career.loan.parent.toUpperCase())} (${state.career.loan.matchesLeft} LEFT)`:''}</p><p class="career-record">FAN RAPPORT ${state.career.fans??50}/100 · FORM ${(state.career.form||[]).join(' ')||'—'}</p><p class="career-record">${state.career.appearances} APPS · ${state.career.goals} GOALS · ${state.career.internationalCaps} CAPS</p></article><div class="career-right"><article class="objective-card"><div class="objective-label"><span>✳ &nbsp; THE STORY SO FAR</span><span>${stage}</span></div><h2>${state.career.international?'A CALL FROM THE NATIONAL TEAM.':'A CITY, A CLUB, A DREAM.'}</h2><p>${story}</p><div class="objective-progress"><span>CALL-UP TARGET · ${criterion.label}</span><b>${Math.min(criterion.value,criterion.required)} <i>/ ${criterion.required}</i></b></div><div class="progress-track"><i style="width:${Math.min(100,criterion.value/criterion.required*100)}%"></i></div><div class="objective-progress"><span>LEVEL 3 · THREE APPEARANCES</span><b>LV ${state.career.level} <i>· ${state.career.appearances}/3 APP</i></b></div></article><article class="journey-card"><span class="card-tag">SEASON ${state.career.season} · ${escapeHtml(state.career.club.toUpperCase())}</span><div class="journey-stages"><div class="stage ${state.career.season===1?'active':''}"><b>01</b><span>ACADEMY</span><i>${state.career.season>1?'COMPLETE':'8 MATCHDAYS'}</i></div><div class="stage ${state.career.season===2?'active':''}"><b>02</b><span>FIRST TEAM</span><i>SEASON 2</i></div><div class="stage ${state.career.season>=3?'active':''}"><b>03</b><span>PIXEL CUP</span><i>SEASON 3</i></div><div class="stage ${state.career.international?'active':''}"><b>★</b><span>INTERNATIONAL</span><i>${state.career.international?'CALLED UP':`LV 3 + 3 APPS + ${criterion.required} ${criterion.label}`}</i></div></div></article><button class="pixel-button career-match-button" data-action="career-match">${state.career.international?'PLAY INTERNATIONAL MATCH':'PLAY CLUB MATCH'} <span>→</span></button></div></div></div>`;
   const builderElement = view.querySelector('.player-builder');
   const customizationElement = view.querySelector('.career-customization');
   builderElement.insertAdjacentHTML('beforebegin', `<div class="career-editor">
@@ -1069,6 +1097,364 @@ function startGame(mode, exhibitionMode = 'player') {
   state.scenarioClockStarted = false;
   state.career.resultPending = false;
   renderScreen();
+}
+function opponentTeamFor() {
+  if (state.career.international) return teams.international[(state.career.season + state.career.matchday) % teams.international.length];
+  const home = careerClub();
+  const opponents = teams.clubs.filter((team) => team.code !== home.code);
+  return opponents[state.career.matchday % opponents.length];
+}
+function opponentNameFor() { return opponentTeamFor().name; }
+function interviewTeams(kind) {
+  if (kind === 'post' && state.homeTeam && state.awayTeam) return [state.homeTeam, state.awayTeam];
+  return [state.career.international ? teams.international[0] : careerClub(), opponentTeamFor()];
+}
+function careerInterviewContext() {
+  const me = state.home.find((q) => q.isCareer);
+  const [gf, ga] = state.score;
+  const pens = state.shootout;
+  const won = gf > ga || (gf === ga && pens?.winner === 'home');
+  const next = careerCompetition({ season: state.career.season, matchday: state.career.matchday + 1, international: state.career.international, flag: state.career.international ? '' : careerClub().flag });
+  return {
+    season: state.career.season, matchday: state.career.matchday, level: state.career.level, role: state.career.role,
+    opponent: state.awayTeam.name, competition: nextCareerCompetition().name, nextCompetition: next.name,
+    goalsFor: gf, goalsAgainst: ga, shootout: !!pens, won, goals: me?.matchStats?.goals || 0,
+    redCard: !!me && state.sentOff.home.some((e) => (e.player || e) === me),
+  };
+}
+function drawStadiumBackdrop(R) {
+  R('#8fc4ee', 0, 0, 192, 34); R('#b6dcf5', 0, 20, 192, 14);
+  [[14, 8, 30], [88, 4, 36], [150, 12, 28]].forEach(([x, y, w]) => { R('#fff', x, y, w, 5); R('#fff', x + 5, y - 3, w - 12, 4); });
+  R('#2b2f3a', 0, 34, 192, 26);
+  const crowd = ['#d9503f', '#e8e2d0', '#3a5fa8', '#e0b43c', '#1d2330'];
+  for (let y = 36; y < 56; y += 3) for (let x = (y % 6) ? 1 : 3; x < 192; x += 4) R(crowd[(x * 7 + y * 3) % crowd.length], x, y, 2, 2);
+  R('#1b1f28', 0, 56, 192, 6); for (let x = 4; x < 192; x += 40) R('#e8e2d0', x, 57, 28, 3);
+  for (let i = 0; i < 6; i++) R(i % 2 ? '#3f8a4c' : '#4a9a58', 0, 62 + i * 6, 192, 6);
+  R('#f2f0e5', 0, 82, 192, 2);
+}
+function drawInterviewScene(canvas, kind, clubs = []) {
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  const R = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
+  if (kind === 'post') {
+    drawStadiumBackdrop(R);
+  } else {
+    // Mixed-zone backdrop: sponsor wall.
+    R('#eef0f2', 0, 0, 192, 78);
+    const sponsors = [['PIXEL', '#1a3d8f'], ['GOALPAY', '#1f7a4d'], ['KICKX', '#d9503f'], ['TURF+', '#222']];
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) {
+      const x = c * 32 + (r % 2) * 16 - 8, y = 4 + r * 18, n = r * 6 + c;
+      const crest = clubs.length && n % 3 === 0 ? clubs[(n / 3) % clubs.length] : null;
+      if (crest) {
+        R(crest.accent || '#fff', x + 9, y + 1, 14, 15); R(crest.color, x + 10, y + 2, 12, 11); R(crest.color, x + 12, y + 13, 8, 2);
+        R(crest.accent || '#fff', x + 10, y + 7, 12, 2);
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 5px monospace'; ctx.fillText(crest.code.slice(0, 3), x + 16, y + 5);
+      } else {
+        const [name, col] = sponsors[n % sponsors.length];
+        R(col, x + 2, y + 3, 28, 10); ctx.fillStyle = '#fff'; ctx.font = 'bold 5px monospace'; ctx.fillText(name, x + 16, y + 8);
+      }
+    }
+    R('#2a2f38', 0, 78, 192, 18); R('#3a4150', 0, 78, 192, 2);
+  }
+  // Interviewer with mic on the right, facing left.
+  R('#131916', 140, 90, 20, 3);
+  R('#7a4a35', 147, 38, 10, 10); R('#2b1b14', 145, 36, 14, 5); R('#2b1b14', 156, 40, 4, 16);
+  R('#d8c4a8', 144, 49, 16, 26); R('#b8a284', 144, 49, 3, 26);
+  R('#7a4a35', 132, 54, 14, 4); R('#222', 128, 51, 6, 8); R('#d9503f', 128, 50, 6, 2);
+  R('#3a3f4c', 146, 75, 5, 15); R('#3a3f4c', 153, 75, 5, 15);
+  // Career player on the left.
+  ctx.save();
+  ctx.scale(1.7, 1.7);
+  const kit = clubs[0] || { color: '#d9503f', accent: '#f2f0e5' };
+  drawPlayerSprite(ctx, { appearance: state.career.appearance, keeper: state.career.position === 'GK', color: kit.color, accent: kit.accent, number: String(state.career.number) }, 34, 40);
+  ctx.restore();
+}
+function showInterview(script, onDone) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'interview';
+  dialog.innerHTML = `<div class="flash"></div><h2>${script.title}</h2><canvas class="interview-scene" width="192" height="96"></canvas><p class="interview-line" aria-live="polite"></p><div class="interview-answers"></div><button type="button" class="interview-skip">SKIP →</button>`;
+  document.body.append(dialog);
+  dialog.showModal();
+  drawInterviewScene(dialog.querySelector('canvas'), script.kind, interviewTeams(script.kind));
+  const line = dialog.querySelector('.interview-line');
+  const box = dialog.querySelector('.interview-answers');
+  const tones = [];
+  let step = 0, typer, closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true; clearInterval(typer); dialog.close(); dialog.remove();
+    const counts = {};
+    tones.forEach((t) => { counts[t] = (counts[t] || 0) + 1; });
+    onDone(tones.sort((x, y) => counts[y] - counts[x])[0] || 'humble');
+  };
+  const type = (text, after) => {
+    clearInterval(typer); let i = 0; line.textContent = '';
+    typer = setInterval(() => { line.textContent = text.slice(0, ++i); if (i >= text.length) { clearInterval(typer); after?.(); } }, 22);
+  };
+  const ask = () => {
+    const q = script.questions[step];
+    box.innerHTML = '';
+    dialog.classList.add('flashing'); setTimeout(() => dialog.classList.remove('flashing'), 400);
+    type(`REPORTER: "${q.reporter}"`, () => {
+      q.answers.forEach((a) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = `interview-answer tone-${a.tone}`;
+        b.innerHTML = `<small>${a.tone.toUpperCase()}</small>${escapeHtml(a.label)}`;
+        b.addEventListener('click', () => {
+          tones.push(a.tone); box.innerHTML = '';
+          type(`${state.career.name.toUpperCase()}: "${a.label}"  —  ${a.reply}`, () => {
+            setTimeout(() => { step++; if (step < script.questions.length) ask(); else close(); }, 1100);
+          });
+        });
+        box.append(b);
+      });
+    });
+  };
+  dialog.querySelector('.interview-skip').addEventListener('click', () => { if (!tones.length) tones.push('humble'); close(); });
+  dialog.addEventListener('cancel', (e) => e.preventDefault());
+  ask();
+}
+const teammateLooks = [
+  { skinTone: '#8d5a3c', hairColor: '#17110d', hairStyle: careerHairStyles[1 % careerHairStyles.length] },
+  { skinTone: '#e0b48f', hairColor: '#7a4a24', hairStyle: careerHairStyles[2 % careerHairStyles.length] },
+  { skinTone: '#bd8c68', hairColor: '#c9a13b', hairStyle: careerHairStyles[3 % careerHairStyles.length] },
+];
+function pixelPerson(R, x, y, o) {
+  const arm = o.shirt;
+  R('#1a1410', x + 1, y + 25, 3, 1); R('#1a1410', x + 4, y + 25, 3, 1);
+  R(o.pants, x, y + 16, 3, 9); R(o.pants, x + 4, y + 16, 3, 9);
+  R(o.shirt, x - 1, y + 6, 9, 10);
+  if (o.up) { R(arm, x - 3, y + 1, 2, 8); R(arm, x + 8, y + 1, 2, 8); R(o.skin, x - 3, y - 1, 2, 2); R(o.skin, x + 8, y - 1, 2, 2); }
+  else { R(arm, x - 3, y + 7, 2, 8); R(arm, x + 8, y + 7, 2, 8); }
+  if (o.point) R(o.skin, x - 12 + Math.round(o.point), y + 8, 10, 2);
+  R(o.skin, x, y, 6, 6); R(o.hair, x - 1, y - 2, 8, 3);
+}
+function drawStoryScene(canvas, scene, t, team, extra = {}) {
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  const R = (c, x, y, w, h) => { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); };
+  const kit = team || { color: '#d9503f', accent: '#f2f0e5' };
+  const sprite = (x, y, look, number = '7', scale = 1.7) => {
+    ctx.save(); ctx.scale(scale, scale);
+    drawPlayerSprite(ctx, { appearance: look, keeper: false, color: kit.color, accent: kit.accent, number }, x / scale, y / scale);
+    ctx.restore();
+  };
+  const me = (x, y) => sprite(x, y, state.career.appearance, String(state.career.number));
+  if (scene === 'celebrate') {
+    drawStadiumBackdrop(R);
+    const hop = (i) => -Math.abs(Math.sin(t * 6 + i)) * 9;
+    sprite(30, 62 + hop(1), teammateLooks[0], '9'); sprite(162, 62 + hop(2), teammateLooks[1], '4');
+    sprite(96, 62 + hop(0), state.career.appearance, String(state.career.number)); sprite(64, 68 + hop(3) * .6, teammateLooks[2], '8');
+    const colors = ['#e0b43c', '#d9503f', '#3a5fa8', '#f2f0e5', '#4bb46a'];
+    for (let i = 0; i < 46; i++) R(colors[i % 5], (i * 37 + Math.sin(t * 2 + i) * 6 + 192) % 192, (t * 28 + i * 17) % 96, 2, 3);
+  } else if (scene === 'depart') {
+    const from = extra.from || kit, to = extra.to || kit;
+    const p = (t % 7) / 7, px = 22 + p * 140, swapped = px > 96;
+    R('#9fd0f0', 0, 0, 192, 64); R('#c9e6f7', 0, 34, 192, 30);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = 'bold 6px monospace';
+    [[0, from], [142, to]].forEach(([x, c]) => {
+      R(c.color, x, 12, 50, 52); R(c.accent || '#fff', x, 12, 50, 4); R('#1d2330', x + 16, 40, 18, 24);
+      R(c.accent || '#fff', x + 12, 20, 26, 12); R(c.color, x + 14, 22, 22, 8); ctx.fillStyle = '#fff'; ctx.fillText(c.code.slice(0, 3), x + 25, 26.5);
+    });
+    R('#4a4f5a', 0, 64, 192, 32); R('#363a43', 0, 64, 192, 3);
+    for (let x = -((t * 20) % 24); x < 192; x += 24) R('#e8e2d0', x, 84, 12, 2);
+    if (!swapped) { pixelPerson(R, 6, 38, { skin: '#d7a37e', hair: '#2b1b14', shirt: from.color, pants: '#222', up: Math.sin(t * 6) > 0 }); pixelPerson(R, 30, 38, { skin: '#8d5a3c', hair: '#17110d', shirt: from.color, pants: '#222', up: Math.sin(t * 6 + 2) > 0 }); }
+    pixelPerson(R, 176, 38, { skin: '#e0b48f', hair: '#7a4a24', shirt: to.color, pants: '#222', up: swapped && Math.sin(t * 6) > 0 });
+    const k = swapped ? to : from, bob = Math.abs(Math.sin(t * 8)) * 2;
+    ctx.save(); ctx.scale(1.4, 1.4);
+    drawPlayerSprite(ctx, { appearance: state.career.appearance, keeper: false, color: k.color, accent: k.accent, number: String(state.career.number) }, px / 1.4, (72 - bob) / 1.4);
+    ctx.restore();
+    R('#6b4f33', px + 12, 80 - bob, 9, 8); R('#3d2c1c', px + 14, 78 - bob, 5, 2);
+    const flash = Math.max(0, 1 - Math.abs(px - 96) / 8);
+    if (flash > 0) { ctx.globalAlpha = flash * .8; R('#fff', 0, 0, 192, 96); ctx.globalAlpha = 1; }
+  } else if (scene === 'locker') {
+    R('#2d3b47', 0, 0, 192, 96); R('#5b4a3a', 0, 70, 192, 26);
+    for (let i = 0; i < 6; i++) { const x = 6 + i * 31; R('#8a9aa6', x, 6, 26, 58); R(i % 2 ? kit.color : '#aab6bf', x + 3, 9, 20, 24); R('#55636e', x + 3, 38, 20, 3); R('#f2f0e5', x + 10, 14, 6, 6); }
+    R('#6b4f33', 8, 66, 176, 6);
+    const bob = (i) => Math.round(Math.sin(t * 5 + i) * 2);
+    sprite(34, 62 + bob(1), teammateLooks[0], '9'); sprite(158, 62 + bob(2), teammateLooks[1], '4');
+    sprite(66, 62 + bob(3), teammateLooks[2], '8'); sprite(98, 62 + bob(0), state.career.appearance, String(state.career.number));
+    R('#e0b43c', 126 + Math.round(Math.sin(t * 4) * 2), 34, 8, 12); R('#f2f0e5', 128, 36, 4, 3);
+  } else if (scene === 'coach') {
+    R('#38424d', 0, 0, 192, 96); R('#2a2f38', 0, 74, 192, 22);
+    R('#2e6b3f', 54, 10, 88, 56); R('#d8e2d6', 56, 12, 84, 1); R('#d8e2d6', 56, 64, 84, 1); R('#d8e2d6', 97, 12, 1, 52);
+    R('#d8e2d6', 56, 12, 1, 52); R('#d8e2d6', 139, 12, 1, 52); R('#5a4a3a', 52, 66, 92, 3);
+    [[70, 24, kit.color], [78, 40, kit.color], [86, 52, kit.color], [112, 28, '#d9503f'], [118, 44, '#d9503f']].forEach(([x, y, c], i) => R(c, x + Math.round(Math.sin(t * 2 + i)), y, 5, 5));
+    pixelPerson(R, 154, 44, { skin: '#c9966b', hair: '#b7b7b7', shirt: '#1a2a4a', pants: '#272b33', point: 4 + Math.sin(t * 3) * 3 });
+    me(32, 62);
+  } else if (scene === 'training') {
+    R('#8fc4ee', 0, 0, 192, 30); for (let i = 0; i < 7; i++) R(i % 2 ? '#3f8a4c' : '#4a9a58', 0, 30 + i * 10, 192, 10);
+    for (let i = 0; i < 5; i++) { R('#e8731f', 62 + i * 14, 74, 5, 5); R('#fff', 63 + i * 14, 76, 3, 1); }
+    const phase = (Math.sin(t * 2.4) + 1) / 2;
+    sprite(30, 60, state.career.appearance, String(state.career.number)); sprite(134, 60, teammateLooks[0], '9');
+    const bx = 40 + phase * 90; R('#fff', bx, 64 - Math.sin(phase * Math.PI) * 14, 4, 4); R('#222', bx + 1, 65 - Math.sin(phase * Math.PI) * 14, 2, 2);
+    pixelPerson(R, 164, 40, { skin: '#c9966b', hair: '#b7b7b7', shirt: '#1a2a4a', pants: '#272b33' });
+    R('#f2f0e5', 160, 54, 7, 9); R('#222', 161, 56, 5, 1);
+  } else {
+    R('#2b2f3a', 0, 0, 192, 60); R('#8fc4ee', 0, 0, 192, 12);
+    const crowd = ['#d9503f', '#e8e2d0', '#3a5fa8', '#e0b43c'];
+    for (let i = 0; i < 14; i++) {
+      const x = 4 + i * 13.5, reach = Math.sin(t * 4 + i) * 3;
+      R(crowd[i % 4], x, 36, 8, 22); R('#d7a37e', x + 1, 28, 6, 7); R(crowd[(i + 2) % 4], x + 1, 26, 6, 3);
+      R(crowd[i % 4], x + 8, 38 + reach, 2, 8); R(crowd[i % 4], x - 2, 38 - reach, 2, 8);
+    }
+    R('#d8e2d6', 60, 14, 28, 12); R('#d9503f', 62, 16, 24, 8); R('#fff', 66, 18, 16, 3);
+    R('#1b1f28', 0, 58, 192, 6); R('#3f8a4c', 0, 64, 192, 32);
+    me(100, 66); R('#f2f0e5', 84, 66, 8, 10); R('#222', 86 + Math.round(Math.sin(t * 8)), 69, 4, 1);
+  }
+}
+function showCutscene({ title, scene, lines }, onDone, opts = {}) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'interview cutscene';
+  dialog.innerHTML = `<h2>${escapeHtml(title)}</h2><canvas class="interview-scene" width="192" height="96"></canvas><p class="interview-line" aria-live="polite"></p><div class="interview-answers"><button type="button" class="interview-answer cutscene-next"></button></div>`;
+  document.body.append(dialog);
+  dialog.showModal();
+  const canvas = dialog.querySelector('canvas');
+  const team = opts.team || interviewTeams('pre')[0];
+  let raf, typer, closed = false, step = 0, full = '', choiceValue;
+  const frame = (ts) => { drawStoryScene(canvas, scene, ts / 1000, team, opts.extra); raf = requestAnimationFrame(frame); };
+  raf = requestAnimationFrame(frame);
+  const line = dialog.querySelector('.interview-line');
+  const next = dialog.querySelector('.cutscene-next');
+  const close = () => {
+    if (closed) return;
+    closed = true; cancelAnimationFrame(raf); clearInterval(typer); dialog.close(); dialog.remove(); onDone?.(choiceValue);
+  };
+  const show = () => {
+    const l = lines[step];
+    full = `${l.who}: "${l.text}"`;
+    clearInterval(typer); let i = 0; line.textContent = '';
+    next.textContent = step === lines.length - 1 ? 'CONTINUE ▶' : 'NEXT ▶';
+    typer = setInterval(() => { line.textContent = full.slice(0, ++i); if (i >= full.length) clearInterval(typer); }, 20);
+  };
+  next.addEventListener('click', () => {
+    if (line.textContent.length < full.length) { clearInterval(typer); line.textContent = full; return; }
+    if (step === lines.length - 1 && opts.choices) {
+      const box = dialog.querySelector('.interview-answers');
+      box.innerHTML = '';
+      opts.choices.forEach((choice) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'interview-answer'; b.textContent = choice.label;
+        b.addEventListener('click', () => { choiceValue = choice.value; close(); });
+        box.append(b);
+      });
+      return;
+    }
+    step++; if (step < lines.length) show(); else close();
+  });
+  dialog.addEventListener('cancel', (e) => e.preventDefault());
+  show();
+}
+function grantCareerXp(amount) {
+  const before = state.career.level;
+  state.career.xp += amount;
+  while (state.career.xp >= 100) { state.career.level++; state.career.xp -= 100; }
+  if (state.career.level > before) toast(`LEVEL UP! ${state.career.level - before} UPGRADE POINT${state.career.level - before > 1 ? 'S' : ''} · OPEN CAREER`);
+}
+function applyStoryEffect(effect = {}) {
+  const notes = [];
+  if (effect.xp) { grantCareerXp(effect.xp); notes.push(`+${effect.xp} XP`); }
+  if (effect.fans) { state.career.fans = clampFans((state.career.fans ?? 50) + effect.fans); notes.push(`FANS ${effect.fans > 0 ? '+' : ''}${effect.fans}`); }
+  if (notes.length) toast(notes.join(' · '));
+}
+function moveCareerClub(club) {
+  state.career.club = club;
+  state.career.status = 'rotation';
+  pendingStatusChange = null;
+  state.career.ratings = [];
+  state.career.form = [];
+  if (state.screen === 'career') renderScreen();
+}
+const teamByName = (name) => teams.clubs.find((c) => c.name === name);
+function showMove({ kind, from, to }, onDone) {
+  const title = { transfer: 'TRANSFER', loan: 'LOAN MOVE', release: 'NEW BEGINNINGS', return: 'BACK HOME' }[kind] || 'TRANSFER';
+  showCutscene(
+    { title, scene: 'depart', lines: buildMoveLines({ kind, from, to, name: state.career.name.toUpperCase() }) },
+    onDone,
+    { team: teamByName(to), extra: { from: teamByName(from), to: teamByName(to) } },
+  );
+}
+function showClubOffers({ verdict }, onDone) {
+  const labels = { loan: 'LOAN OFFERS', transfer: 'TRANSFER OFFERS', release: 'TRIAL OFFERS (FREE AGENT)' };
+  const dialog = document.createElement('dialog');
+  dialog.className = 'interview';
+  dialog.innerHTML = `<h2>${labels[verdict]}</h2><p class="interview-line">Choose your next club.</p><div class="interview-answers"></div>`;
+  const box = dialog.querySelector('.interview-answers');
+  const parent = state.career.club;
+  pickOffers(teams.clubs.map((c) => c.name), parent, 3).forEach((name) => {
+    const club = teamByName(name);
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'interview-answer'; b.style.borderLeft = `8px solid ${club.color}`;
+    b.innerHTML = `<small>${verdict === 'loan' ? `LOAN · ${LOAN_MATCHES} MATCHES` : verdict === 'release' ? 'FREE TRANSFER' : 'PERMANENT MOVE'}</small>${escapeHtml(club.name)}`;
+    b.addEventListener('click', () => {
+      if (verdict === 'loan') state.career.loan = { parent, matchesLeft: LOAN_MATCHES };
+      if (verdict === 'release') state.career.fans = clampFans((state.career.fans ?? 50) - 10);
+      moveCareerClub(club.name);
+      saveCareer();
+      dialog.close(); dialog.remove();
+      showMove({ kind: verdict, from: parent, to: club.name }, () => {
+        toast(`${verdict === 'loan' ? 'LOANED TO' : verdict === 'release' ? 'SIGNED BY' : 'TRANSFERRED TO'} ${club.name.toUpperCase()}`);
+        onDone?.();
+      });
+    });
+    box.append(b);
+  });
+  dialog.addEventListener('cancel', (e) => e.preventDefault());
+  document.body.append(dialog);
+  dialog.showModal();
+}
+function showStatusChange(done) {
+  const change = pendingStatusChange;
+  pendingStatusChange = null;
+  if (!change) { done(); return; }
+  toast(`SQUAD STATUS · ${STATUS_LABELS[change.to]}`);
+  showCutscene({ title: 'SQUAD STATUS', scene: 'coach', lines: buildStatusMeeting(change) }, done);
+}
+function showPendingMoves(done) {
+  const move = pendingMoves.shift();
+  if (!move) { done(); return; }
+  showMove(move, () => showPendingMoves(done));
+}
+function showGoodFormOffer(offer, done) {
+  const parent = state.career.club;
+  const suitor = pickOffers(teams.clubs.map((c) => c.name), parent, 1)[0];
+  showCutscene(
+    { title: 'TRANSFER OFFER', scene: 'coach', lines: [...buildOfferMeeting({ suitor, club: parent, avg: offer.avg, name: state.career.name.toUpperCase() }), { who: 'AGENT', text: `Do you want to leave ${parent} and join ${suitor}?` }] },
+    (accepted) => {
+      if (!accepted) {
+        state.career.fans = clampFans((state.career.fans ?? 50) + 2);
+        saveCareer(); toast(`STAYING AT ${parent.toUpperCase()} · FANS +2`); done(); return;
+      }
+      state.career.loan = null;
+      moveCareerClub(suitor);
+      state.career.status = 'starter';
+      saveCareer();
+      showMove({ kind: 'transfer', from: parent, to: suitor }, () => { toast(`SIGNED FOR ${suitor.toUpperCase()} · STARTER`); done(); });
+    },
+    { choices: [{ label: `✔ ACCEPT · JOIN ${suitor.toUpperCase()}`, value: true }, { label: '✖ DECLINE · STAY', value: false }] },
+  );
+}
+function checkTransferWindow(done) {
+  const win = state.career.pendingWindow;
+  state.career.pendingWindow = null;
+  const eligible = win && !state.career.international;
+  const standing = eligible ? evaluateStanding({ ratings: state.career.ratings || [], onLoan: !!state.career.loan }) : null;
+  const offer = eligible && !standing ? evaluateOffer({ ratings: state.career.ratings || [] }) : null;
+  saveCareer();
+  if (standing) {
+    showCutscene({ title: win === 'winter' ? 'WINTER TRANSFER WINDOW' : 'END OF SEASON MEETING', scene: 'coach', lines: buildWindowMeeting({ ...standing, window: win, club: state.career.club }) }, () => showClubOffers(standing, done));
+  } else if (offer) showGoodFormOffer(offer, done);
+  else done?.();
+}
+function runCareerStory(ctx) {
+  const form = state.career.form || [];
+  let losingRun = 0;
+  for (let i = form.length - 1; i >= 0 && form[i] === 'L'; i--) losingRun++;
+  const scene = pickCutscene({ ...ctx, name: state.career.name.toUpperCase(), rating: lastMatchRating, knockout: state.knockout, international: state.career.international, losingRun });
+  const afterScene = () => showStatusChange(() => showPendingMoves(() => checkTransferWindow()));
+  if (scene) showCutscene(scene, () => { applyStoryEffect(scene.effect); saveCareer(); afterScene(); });
+  else afterScene();
 }
 function showMatchIntro() {
   const dialog = document.createElement('dialog');
@@ -1356,12 +1742,15 @@ function setupGame() {
     const button=document.querySelector('#start-playing');if(button)button.innerHTML=`${buttonText} <span>→</span>`;
     showSubstitutions(substitutions.changes);
   }
+  const shootoutDelay=(pens)=>pens?1500:2200;
   function endMatch(){
     state.running=false;state.fullTime=true;stopStadiumAmbience();
     const [h,a]=state.score,pens=state.shootout;
     if(h===a&&!pens)playCommentaryClip('fullTimeDraw');
     addLog('time',`Full time: ${state.homeTeam.name} ${h}–${a} ${state.awayTeam.name}${pens?` · ${pens.winner==='home'?state.homeTeam.name:state.awayTeam.name} win ${pens.goals[0]}–${pens.goals[1]} on penalties`:''}`);
+    const interviewCtx=state.mode==='career'&&!state.career.resultPending?careerInterviewContext():null;
     completeCareerMatch();
+    if(interviewCtx)setTimeout(()=>showInterview(buildPostInterview(interviewCtx),(tone)=>{const o=interviewCtx.won?'win':interviewCtx.goalsFor===interviewCtx.goalsAgainst&&!interviewCtx.shootout?'draw':'loss';state.career.fans=clampFans((state.career.fans??50)+fanRapportChange(tone,o));saveCareer();toast(`FAN RAPPORT ${fanRapportChange(tone,o)>=0?'+':''}${fanRapportChange(tone,o)} · ${state.career.fans}`);setTimeout(()=>runCareerStory(interviewCtx),1800);}),shootoutDelay(state.shootout));
     toast(`FULL TIME · ${h} – ${a}${pens?` (${pens.goals[0]}–${pens.goals[1]} pens)`:''}`);
     const overlay=document.querySelector('#game-overlay');overlay?.classList.remove('hidden');
     const button=document.querySelector('#start-playing');if(button)button.hidden=false;
@@ -1767,7 +2156,7 @@ function setupGame() {
   }
   function callFoul(fouler,victim,severity){
     const now=performance.now();
-    if(!state.running||now-state.lastFoulAt<2500||!fouler||!victim||state.screen!=='match')return false;
+    if(!state.running||now-state.lastFoulAt<9000||!fouler||!victim||state.screen!=='match')return false;
     state.lastFoulAt=now;
     state.running=false;
     const foulSide=fouler.own?'home':'away',winSide=foulSide==='home'?'away':'home';
@@ -1820,7 +2209,7 @@ function setupGame() {
   }
   function tryAiFoul(q,side){
     const carrier=state.possessionSide&&state.possessionSide!==side?state.possessionPlayer:null;
-    if(!carrier||carrier.keeper||Math.hypot(carrier.x-q.x,carrier.y-q.y)>34||Math.random()>.04)return false;
+    if(!carrier||carrier.keeper||Math.hypot(carrier.x-q.x,carrier.y-q.y)>34||Math.random()>.0025)return false;
     return callFoul(q,carrier,Math.random()<.3?'reckless':'normal');
   }
   function resolveSlide(p,side){
@@ -1833,7 +2222,7 @@ function setupGame() {
       const fromBehind=carrying&&dir.x*dirOf(opp)>.5;
       if(!carrying&&Math.random()<.3)return;
       const cleanChance=side==='home'&&p===state.player&&state.mode==='career'?Math.max(.4,Math.min(.88,.62+(careerAttribute('DEFENDING',60)-60)/200)):.62;
-      if(carrying&&!fromBehind&&Math.random()<cleanChance){
+      if(carrying&&!fromBehind&&Math.random()<cleanChance+.12){
         b.x=victim.x+dir.x*16;b.y=victim.y+dir.y*16;b.vx=dir.x*4.2;b.vy=dir.y*4.2;
         state.lastTouch=side;state.lastShotBy=null;state.lastPassBy=null;
         victim.stunUntil=now+800;
@@ -2571,7 +2960,7 @@ app.addEventListener('click',(e)=>{
   if(styleChoice){state.career.style=styleChoice.dataset.careerStyle;saveCareer();renderScreen();return;}
   const scenarioChoice=e.target.closest('[data-practice-scenario]');
   if(scenarioChoice&&state.screen==='practice'){state.practiceScenario=getTrainingScenario(scenarioChoice.dataset.practiceScenario).id;practiceScreen();return;}
-  const nav=e.target.closest('[data-nav]'),action=e.target.closest('[data-action]'),diff=e.target.closest('[data-difficulty]');if(nav){state.screen=nav.dataset.nav;renderScreen();}if(action){const a=action.dataset.action;if(a==='close-settings')settingsDialog.close();if(a==='career'){state.screen='career';renderScreen();}if(a==='practice'){state.screen='practice';renderScreen();}if(a==='quick'){startGame('exhibition');}if(a==='kickoff'){startGame('exhibition',state.exhibitionMode);}if(a==='career-match'){startGame('career');}if(a==='practice-start'){startGame('practice');}}if(diff){state.difficulty=diff.dataset.difficulty;saveSettings();document.querySelectorAll('[data-difficulty]').forEach(b=>b.classList.toggle('selected',b===diff));}
+  const nav=e.target.closest('[data-nav]'),action=e.target.closest('[data-action]'),diff=e.target.closest('[data-difficulty]');if(nav){state.screen=nav.dataset.nav;renderScreen();}if(action){const a=action.dataset.action;if(a==='close-settings')settingsDialog.close();if(a==='career'){state.screen='career';renderScreen();}if(a==='practice'){state.screen='practice';renderScreen();}if(a==='quick'){startGame('exhibition');}if(a==='kickoff'){startGame('exhibition',state.exhibitionMode);}if(a==='career-match'){const c=state.career,comp=nextCareerCompetition(),form=c.form||[],tail=(r)=>{let n=0;for(let i=form.length-1;i>=0&&form[i]===r;i--)n++;return n;};showInterview(buildPreInterview({season:c.season,matchday:c.matchday,level:c.level,role:c.role,competition:comp.name,opponent:opponentNameFor(),suspended:(c.suspension||0)>0,losingRun:tail('L'),winningRun:tail('W')}),(tone)=>{pendingTone=tone;startGame('career');});}if(a==='practice-start'){startGame('practice');}}if(diff){state.difficulty=diff.dataset.difficulty;saveSettings();document.querySelectorAll('[data-difficulty]').forEach(b=>b.classList.toggle('selected',b===diff));}
 });
 app.addEventListener('click',(event)=>{
   const button=event.target.closest('#difficulty-toggle');
