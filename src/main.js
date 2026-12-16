@@ -39,6 +39,7 @@ import { decideSeasonMovement, domesticCupOpponent, europeanPlaces, seasonLeague
 import { ensureWorldCup, recordWorldCupResult, worldCupFixture } from '../shared/world-cup.js';
 import { careerSquad, developCareerReserves, generateReserveIntake, generateTransferRumors } from '../shared/career-development.js';
 import { resolveTransferRumors, transferredSquad } from '../shared/career-transfers.js';
+import { careerShirtNumber, renderCareerShirtNumberSelector, takenCareerShirtNumbers } from './career-shirt-numbers.js';
 
 const FLAG_ENGLAND = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}';
 const GOAL_TOP = 480 * .39;
@@ -159,7 +160,7 @@ const formations = [
 ];
 const defaultCareerAppearance = { skinTone: '#bd8c68', hairColor: '#3a241c', hairStyle: 'short', facialHair: 'clean-shaven' };
 const defaultCareer = {
-  name: 'Rookie', number: 10, appearance: defaultCareerAppearance, nationality: 'USA', club: 'Manchester City', level: 1, xp: 20, goals: 0, role: 'attacker',
+  name: 'Rookie', number: 10, internationalNumber: null, appearance: defaultCareerAppearance, nationality: 'USA', club: 'Manchester City', level: 1, xp: 20, goals: 0, role: 'attacker',
   position: 'ST', style: 'st-0', season: 1, matchday: 1, appearances: 0, scheduleVersion: 2,
   international: false, internationalCaps: 0, storyBeat: 0,
   careerStats: { keyPasses: 0, clearances: 0, saves: 0 }, records: [], simulatedFixtures: [], awards: [], awardCeremonies: [], reservePlayers: [], reserveIntakeSeasons: [], transferRumors: [], playerTransfers: [], upgrades: {}, fans: 50, form: [], ratings: [], loan: null, pendingWindow: null, status: 'rotation',
@@ -189,6 +190,7 @@ function loadCareer(rawSave) {
         : (saved.matchday > 1 || saved.season > 1 || saved.records?.length ? 1 : 2),
       name: normalizeCareerName(saved.name) || defaultCareer.name,
       number: Number.isInteger(saved.number) && saved.number >= 1 && saved.number <= 99 ? saved.number : defaultCareer.number,
+      internationalNumber: Number.isInteger(saved.internationalNumber) && saved.internationalNumber >= 1 && saved.internationalNumber <= 99 ? saved.internationalNumber : null,
       appearance: {
         skinTone: validColor(savedAppearance.skinTone) ? savedAppearance.skinTone : defaultCareerAppearance.skinTone,
         hairColor: validColor(savedAppearance.hairColor) ? savedAppearance.hairColor : defaultCareerAppearance.hairColor,
@@ -493,6 +495,7 @@ function saveCareer() {
 }
 function updateCareerIdentityPreview() {
   const name = state.career.name || defaultCareer.name;
+  const number = careerShirtNumber(state.career, state.career.international);
   const initial = name.trim().charAt(0) || '?';
   const avatar = document.querySelector('.avatar');
   if (avatar) avatar.textContent = initial;
@@ -511,15 +514,15 @@ function updateCareerIdentityPreview() {
     avatarPreview.dataset.hairStyle = state.career.appearance.hairStyle;
   }
   const numberPreview = document.querySelector('#career-shirt-preview');
-  if (numberPreview) numberPreview.textContent = `#${state.career.number}`;
+  if (numberPreview) numberPreview.textContent = `#${number}`;
   const editorName = document.querySelector('#career-editor-name');
   if (editorName) editorName.textContent = name;
   const editorNumber = document.querySelector('#career-editor-number');
-  if (editorNumber) editorNumber.textContent = `#${state.career.number} · ${state.career.position}`;
+  if (editorNumber) editorNumber.textContent = `#${number} · ${state.career.position}`;
   drawCareerCharacterPreview();
   if (state.mode === 'career' && state.player) {
     state.player.name = name;
-    state.player.number = String(state.career.number);
+    state.player.number = String(number);
     state.player.appearance = { ...state.career.appearance };
   }
 }
@@ -531,18 +534,19 @@ function drawCareerCharacterPreview() {
   const selection = state.kitSelections.career;
   const selectedKit = selection?.key?.startsWith(`${team.code}:`) ? selection.home : 'home';
   const kit = availableKits(team).find((choice) => choice.id === selectedKit) || availableKits(team).find((choice) => choice.id === 'home') || team;
+  const number = careerShirtNumber(state.career, state.career.international);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.imageSmoothingEnabled = false;
   drawPlayerSprite(ctx, {
     appearance: state.career.appearance,
-    number: String(state.career.number),
+    number: String(number),
     color: kit.color,
     accent: kit.accent,
     kitPattern: kit.pattern,
     keeper: state.career.position === 'GK',
   }, 26, 25);
   const hairStyle = state.career.appearance.hairStyle.replaceAll('-', ' ');
-  canvas.setAttribute('aria-label', `${state.career.name || defaultCareer.name}, number ${state.career.number}, ${state.career.position}, ${hairStyle === 'bald' ? 'bald' : `${hairStyle} hair`}`);
+  canvas.setAttribute('aria-label', `${state.career.name || defaultCareer.name}, number ${number}, ${state.career.position}, ${hairStyle === 'bald' ? 'bald' : `${hairStyle} hair`}`);
 }
 function careerClub() {
   const team = teams.clubs.find((club) => club.name === state.career.club);
@@ -567,6 +571,16 @@ function careerRoster(team, options) {
   const starters = playerRosters[team.code] || [];
   const bench = playerBenches[team.code] || [];
   return state.career.scheduleVersion === 2 ? careerSquad(state.career, team, starters, bench, options) : transferredSquad(state.career, team, { starters, bench }, options);
+}
+function careerNumberSquad() {
+  return careerRoster(careerClub(), { protectedStarterIndex: careerPlayerIndex() });
+}
+function internationalNumberSquad() {
+  return careerRoster(careerNationalTeam(), { protectedStarterIndex: careerPlayerIndex() });
+}
+function refreshInternationalNumberSelector() {
+  const label = view.querySelector('[data-international-number-field]');
+  if (label) label.innerHTML = `INTERNATIONAL SHIRT NUMBER${renderCareerShirtNumberSelector(internationalNumberSquad(), careerShirtNumber(state.career, true), true)}`;
 }
 function availableCareerClubs() {
   return state.career.scheduleVersion === 1 ? legacyClubs : teams.clubs;
@@ -1226,6 +1240,11 @@ function careerScreen() {
   view.innerHTML=`<div class="sub-screen career-screen"><div class="sub-heading"><div><div class="eyebrow">YOUR STORY, YOUR WAY</div><h1>ONE KICK AT A TIME.</h1><p>Season ${state.career.season} · Matchday ${state.career.matchday} · ${nextCareerCompetition().name}${nextCareerCompetition().knockout?' · KNOCKOUT':''} · ${stage}${state.career.suspension?' · 🟥 SUSPENDED NEXT MATCH':''}</p></div><span class="sub-stamp">SZN<br><b>${String(state.career.season).padStart(2,'0')}</b></span></div>${savesPanel}${builder}${customization}<div class="career-overview"><article class="player-card"><span class="card-tag">PLAYER PROFILE <b>ACTIVE</b></span><div id="career-player-preview" class="big-avatar" data-hair-style="${appearance.hairStyle}" style="--career-skin:${appearance.skinTone};--career-hair:${appearance.hairColor}"><span id="career-player-preview-initial">${careerInitial}</span></div><h2 id="career-player-preview-name">${careerName.toUpperCase()}</h2><span id="career-shirt-preview" class="career-shirt-number">#${state.career.number}</span><span class="player-position">${state.career.position} <i>·</i> ${profile.name.toUpperCase()}</span><span class="player-club">${state.career.international?`${careerNationalTeam().flag} ${escapeHtml(careerNationalTeam().name.toUpperCase())} · `:''}${escapeHtml(state.career.club.toUpperCase())}</span><div class="career-ovr"><b>${careerOverall()}</b><span>OVERALL</span></div><div class="career-attributes">${role.stats.map((label,i)=>`<div class="career-attribute"><span>${label}</span><div class="attribute-meter"><i style="width:${attributeValue(profile.values[i],state.career.upgrades,label)}%"></i></div><b>${attributeValue(profile.values[i],state.career.upgrades,label)}</b>${upgradePoints>0?`<button class="attr-up" data-career-upgrade="${label}" aria-label="Upgrade ${label}">+</button>`:'<i></i>'}</div>`).join('')}</div>${upgradePoints>0?`<div class="upgrade-points">★ ${upgradePoints} UPGRADE POINT${upgradePoints>1?'S':''} · PICK AN ATTRIBUTE (+2)</div>`:''}<div class="level-line"><span>LEVEL ${state.career.level}</span><span>${state.career.xp} / 100 XP</span></div><div class="xp-track"><i style="width:${state.career.xp}%"></i></div><p class="career-record">SQUAD ${STATUS_LABELS[state.career.status]||'ROTATION PLAYER'}${state.career.loan?` · ON LOAN FROM ${escapeHtml(state.career.loan.parent.toUpperCase())} (${state.career.loan.matchesLeft} LEFT)`:''}</p><p class="career-record">FAN RAPPORT ${state.career.fans??50}/100 · FORM ${(state.career.form||[]).join(' ')||'—'}</p><p class="career-record">${state.career.appearances} APPS · ${state.career.goals} GOALS · ${state.career.internationalCaps} CAPS</p></article><div class="career-right"><article class="objective-card"><div class="objective-label"><span>✳ &nbsp; THE STORY SO FAR</span><span>${stage}</span></div><h2>${state.career.international?'A CALL FROM THE NATIONAL TEAM.':'A CITY, A CLUB, A DREAM.'}</h2><p>${story}</p><div class="objective-progress"><span>CALL-UP TARGET · ${criterion.label}</span><b>${Math.min(criterion.value,criterion.required)} <i>/ ${criterion.required}</i></b></div><div class="progress-track"><i style="width:${Math.min(100,criterion.value/criterion.required*100)}%"></i></div><div class="objective-progress"><span>LEVEL 3 · THREE APPEARANCES</span><b>LV ${state.career.level} <i>· ${state.career.appearances}/3 APP</i></b></div></article><article class="journey-card"><span class="card-tag">SEASON ${state.career.season} · ${escapeHtml(state.career.club.toUpperCase())}</span><div class="journey-stages"><div class="stage ${state.career.season===1?'active':''}"><b>01</b><span>ACADEMY</span><i>${state.career.season>1?'COMPLETE':'8 MATCHDAYS'}</i></div><div class="stage ${state.career.season===2?'active':''}"><b>02</b><span>FIRST TEAM</span><i>SEASON 2</i></div><div class="stage ${state.career.season>=3?'active':''}"><b>03</b><span>PIXEL CUP</span><i>SEASON 3</i></div><div class="stage ${state.career.international?'active':''}"><b>★</b><span>INTERNATIONAL</span><i>${state.career.international?'CALLED UP':`LV 3 + 3 APPS + ${criterion.required} ${criterion.label}`}</i></div></div></article><button class="pixel-button career-match-button" data-action="career-match">${state.career.international?'PLAY INTERNATIONAL MATCH':'PLAY CLUB MATCH'} <span>→</span></button></div></div></div>`;
   const builderElement = view.querySelector('.player-builder');
   const customizationElement = view.querySelector('.career-customization');
+  customizationElement.querySelector('[data-career-number]').outerHTML = renderCareerShirtNumberSelector(careerNumberSquad(), state.career.number);
+  if (state.career.internationalCalled || state.career.international) {
+    customizationElement.querySelector('.career-custom-fields').insertAdjacentHTML('beforeend', '<label data-international-number-field></label>');
+    refreshInternationalNumberSelector();
+  }
   if (state.career.scheduleVersion === 2 && (state.career.season - 1) % 4 === 0) {
     const participants = teams.international.filter((team) => WORLD_CUP_CODES.has(team.code));
     ensureWorldCup(state.career, state.career.season, participants);
@@ -1984,6 +2003,12 @@ function showPendingAwards(done) {
   showCutscene(script, () => removeAwards([award]), { team, skippable: true, extra: { lineup } });
 }
 function beginCareerMatch() {
+  if (state.career.international && !(state.career.suspension > 0) &&
+      takenCareerShirtNumbers(internationalNumberSquad()).has(careerShirtNumber(state.career, true))) {
+    toast('CHOOSE AN AVAILABLE INTERNATIONAL SHIRT NUMBER');
+    view.querySelector('[data-career-international-number]')?.focus();
+    return;
+  }
   showPendingAwards(() => {
     const c=state.career,comp=nextCareerCompetition(),form=c.form||[],tail=(r)=>{let n=0;for(let i=form.length-1;i>=0&&form[i]===r;i--)n++;return n;};
     showInterview(buildPreInterview({season:c.season,matchday:c.matchday,level:c.level,role:c.role,competition:comp.name,opponent:opponentNameFor(),suspended:(c.suspension||0)>0,losingRun:tail('L'),winningRun:tail('W')}),(tone)=>{pendingTone=tone;startGame('career');});
@@ -2149,7 +2174,7 @@ function setupGame() {
   const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
   const goalkeeperKits=selectGoalkeeperKits(state.matchKits.home.color,state.matchKits.away.color);
   const careerSquadOptions = (own) => own && !(state.career.suspension > 0)
-    ? { protectedStarterIndex: careerPlayerIndex(), protectedNumber: state.career.number } : undefined;
+    ? { protectedStarterIndex: careerPlayerIndex(), protectedNumber: careerShirtNumber(state.career, state.career.international) } : undefined;
   const makePlayers=(team, own)=>{
     const roster=state.mode==='exhibition'?exhibitionSquad(team).starters:state.mode==='career'?careerRoster(team, careerSquadOptions(own)).starters:playerRosters[team.code];
     if(!roster)throw new Error(`Missing player roster for ${team.code}`);
@@ -2177,7 +2202,7 @@ function setupGame() {
   }else if(state.mode==='career'){
     state.player.isCareer=true;
     state.player.name=state.career.name;
-    state.player.number=String(state.career.number);
+    state.player.number=String(careerShirtNumber(state.career, state.career.international));
     state.player.appearance={...state.career.appearance};
   }else if(state.mode==='practice'){
     const team = teams[state.practiceCategory].find((item) => item.code === state.practiceTeam);
@@ -3424,14 +3449,6 @@ app.addEventListener('input',(event)=>{
     updateCareerIdentityPreview();
     return;
   }
-  if(control.matches('[data-career-number]')){
-    const number=Number(control.value);
-    if(control.value===''||!Number.isInteger(number)||number<1||number>99)return;
-    state.career.number=number;
-    saveCareer();
-    updateCareerIdentityPreview();
-    return;
-  }
   if(control.matches('[data-career-nationality]')){
     if(!teams.international.some(team=>team.code===control.value && !team.name.endsWith(' W'))) throw new Error(`Unknown player nationality: ${control.value}`);
     state.career.nationality=control.value;
@@ -3538,12 +3555,13 @@ app.addEventListener('change',(event)=>{
     updateCareerIdentityPreview();
   }else if(control.matches('[data-career-number]')){
     const number=Number(control.value);
-    if(control.value===''||!Number.isInteger(number)||number<1||number>99){
+    if(control.value===''||!Number.isInteger(number)||number<1||number>99||takenCareerShirtNumbers(careerNumberSquad()).has(number)){
       control.value=String(state.career.number);
-      control.setAttribute('aria-invalid','true');
+      toast('SHIRT NUMBER UNAVAILABLE');
       return;
     }
     control.removeAttribute('aria-invalid');
+    view.querySelector('#career-number-note').textContent='Numbers already assigned to this club are unavailable.';
     state.career.number=number;
     saveCareer();
     updateCareerIdentityPreview();
