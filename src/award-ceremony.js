@@ -4,8 +4,8 @@ const coachAppearance = { skinTone: '#bd8c68', hairColor: '#3a241c', hairStyle: 
 
 export function ceremonyLineup(award, records, roster, coach, career, playerIndex) {
   const matches = records.filter((record) => record.season === award.season && record.home === award.winner.team);
-  const relevant = matches.filter((record) => award.id === 'league-champion'
-    ? ['LEAGUE', 'ACADEMY LEAGUE'].includes(record.competition)
+  const relevant = matches.filter((record) => award.id?.startsWith('league-champion')
+    ? ['LEAGUE', 'ACADEMY LEAGUE', award.name.replace(/ CHAMPION$/, '')].includes(record.competition)
     : record.competition === award.name);
   const record = (relevant.length ? relevant : matches).at(-1);
   if (record?.startingXI?.length === 11 && record.coach) {

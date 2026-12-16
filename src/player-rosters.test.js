@@ -4,6 +4,9 @@ import { playerBenches, playerRosters } from './player-rosters.js';
 import { additionalClubs, additionalClubSquads } from './european-clubs.js';
 import { additionalInternationalTeams, additionalInternationalSquads } from './international-teams.js';
 import { teamCoaches } from './team-coaches.js';
+import { clubLeagueByCode, leagueClubs, leagueClubSources, leagueClubSquads } from './league-clubs.js';
+import { restOfWorldClubs, restOfWorldSources, restOfWorldSquads } from './rest-of-world.js';
+import { secondDivisionClubs, secondDivisionSources, secondDivisionSquads } from './second-division-clubs.js';
 
 test('the top 20 men and women have complete squads without replacing existing teams', () => {
   const men = ['ESP', 'ARG', 'FRA', 'ENG', 'PRT', 'BRA', 'MAR', 'BEL', 'NED', 'COL', 'GER', 'SUI', 'MEX', 'ITA', 'USA', 'CRO', 'JPN', 'SEN', 'NOR', 'URU'];
@@ -30,11 +33,67 @@ test('all fourteen additional clubs have distinct, complete squads', () => {
   }
 });
 
+test('all six leagues have complete, sourced club squads and coaches', () => {
+  const counts = Object.values(clubLeagueByCode).reduce((result, league) => {
+    result[league] = (result[league] || 0) + 1;
+    return result;
+  }, {});
+  assert.deepEqual(counts, {
+    'BUNDESLIGA': 18, 'PREMIER LEAGUE': 20, 'LA LIGA': 20,
+    'LIGUE 1': 18, 'SERIE A': 20, 'LIGA PORTUGAL': 18,
+  });
+  assert.equal(leagueClubs.length, 94);
+  assert.equal(new Set(leagueClubs.map(({ code }) => code)).size, 94);
+  assert.deepEqual(Object.keys(leagueClubSquads).sort(), leagueClubs.map(({ code }) => code).sort());
+  for (const { code } of leagueClubs) {
+    assert.equal(playerRosters[code].length, 11);
+    assert.equal(playerBenches[code].length, 7);
+    assert.ok(teamCoaches[code]);
+    assert.ok(leagueClubSources[code].length);
+  }
+});
+
 test('Juventus replaces Club Brugge with a playable squad', () => {
   assert.ok(additionalClubs.some(({ code, name }) => code === 'JUV' && name === 'Juventus'));
   assert.ok(!additionalClubs.some(({ code }) => code === 'BRU'));
   assert.equal(playerRosters.JUV[0].name, 'Vicario');
   assert.ok(playerRosters.JUV.some(({ name }) => name === 'Yıldız'));
+});
+
+test('rest of world clubs have distinct, sourced playable squads and coaches', () => {
+  const codes = restOfWorldClubs.map(({ code }) => code);
+  assert.equal(new Set(codes).size, codes.length);
+  assert.deepEqual(Object.keys(restOfWorldSquads).sort(), [...codes].sort());
+  for (const code of codes) {
+    assert.ok(!clubLeagueByCode[code]);
+    assert.equal(playerRosters[code].length, 11);
+    assert.equal(playerBenches[code].length, 7);
+    assert.ok(teamCoaches[code]);
+    assert.ok(restOfWorldSources[code].every(({ language, title, revision }) => language && title && revision));
+    assert.ok(restOfWorldSources[code].length);
+  }
+});
+
+test('all six second divisions have sourced playable squads and distinct team codes', () => {
+  const counts = {};
+  const codes = secondDivisionClubs.map(({ code }) => code);
+  assert.equal(new Set(codes).size, codes.length);
+  assert.deepEqual(Object.keys(secondDivisionSquads).sort(), [...codes].sort());
+  for (const club of secondDivisionClubs) {
+    counts[club.league] = (counts[club.league] || 0) + 1;
+    assert.ok(!clubLeagueByCode[club.code]);
+    assert.ok(!restOfWorldClubs.some(({ code }) => code === club.code));
+    assert.equal(playerRosters[club.code].length, 11);
+    assert.equal(playerBenches[club.code].length, 7);
+    assert.ok(teamCoaches[club.code]);
+    assert.ok(secondDivisionSources[club.code].length);
+    assert.ok(secondDivisionSources[club.code].every(({ language, title, revision }) => language && title && revision));
+  }
+  assert.deepEqual(counts, {
+    'EFL CHAMPIONSHIP': 24, 'SERIE B': 20, 'SEGUNDA DIVISIÓN': 22,
+    '2. BUNDESLIGA': 18, 'LIGUE 2': 18, 'LIGA PORTUGAL 2': 18,
+  });
+  assert.ok(secondDivisionClubs.filter(({ reserve }) => reserve).length);
 });
 
 test('every selectable team has eleven players with valid names, numbers, and appearance data', () => {

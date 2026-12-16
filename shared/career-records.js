@@ -1,4 +1,5 @@
 import { createStatLine, MATCH_STAT_KEYS } from './match-stats.js';
+import { DOMESTIC_LEAGUES, SECOND_DIVISIONS } from './league-schedule.js';
 
 function sumStats(records, key) {
   const total = createStatLine();
@@ -36,10 +37,16 @@ export function teamTotals(records) {
   return [...teams.values()];
 }
 
-export function standings(records) {
+export function standings(records, clubs = []) {
   const groups = new Map();
+  for (const club of clubs) {
+    if (!club.league || (!DOMESTIC_LEAGUES.includes(club.league) && !SECOND_DIVISIONS.includes(club.league))) continue;
+    if (!groups.has(club.league)) groups.set(club.league, new Map());
+    const table = groups.get(club.league);
+    if (!table.has(club.name)) table.set(club.name, { name: club.name, played: 0, wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0, points: 0 });
+  }
   for (const record of records) {
-    if (record.competition !== 'LEAGUE' && record.competition !== 'ACADEMY LEAGUE' && record.competition !== 'WORLD CUP QUALIFIER') continue;
+    if (record.competition !== 'LEAGUE' && record.competition !== 'ACADEMY LEAGUE' && record.competition !== 'WORLD CUP QUALIFIER' && !DOMESTIC_LEAGUES.includes(record.competition) && !SECOND_DIVISIONS.includes(record.competition)) continue;
     if (!groups.has(record.competition)) groups.set(record.competition, new Map());
     const table = groups.get(record.competition);
     for (const [name, goalsFor, goalsAgainst] of [[record.home, record.homeGoals, record.awayGoals], [record.away, record.awayGoals, record.homeGoals]]) {

@@ -1,5 +1,9 @@
 import { additionalClubSquads } from './european-clubs.js';
 import { additionalInternationalSquads } from './international-teams.js';
+import { leagueClubSquads } from './league-clubs.js';
+import { restOfWorldSquads } from './rest-of-world.js';
+import { secondDivisionSquads } from './second-division-clubs.js';
+import { worldCupSquads, worldCupSubstitutes } from './world-cup-teams.js';
 
 const appearancePresets = {
   A: { skinTone: '#e8c4a4', hairColor: '#a8753c', hairStyle: 'short' },
@@ -20,6 +24,48 @@ const appearancePresets = {
   P: { skinTone: '#e1b395', hairColor: '#7d5032', hairStyle: 'curls' },
   Q: { skinTone: '#e7c7ac', hairColor: '#594536', hairStyle: 'ponytail' },
   R: { skinTone: '#c8a07d', hairColor: '#26201d', hairStyle: 'long' },
+};
+
+const knownPlayerLooks = {
+  'Erling Haaland': { hairStyle: 'long', hairColor: '#cfb47b', facialHair: 'short-beard' }, Haaland: { hairStyle: 'long', hairColor: '#cfb47b', facialHair: 'short-beard' },
+  'Kylian Mbappé': { hairStyle: 'buzz-cut', hairColor: '#211815', facialHair: 'goatee' }, Mbappé: { hairStyle: 'buzz-cut', hairColor: '#211815', facialHair: 'goatee' },
+  'Harry Kane': { hairStyle: 'short', hairColor: '#9b7653', facialHair: 'short-beard' }, Kane: { hairStyle: 'short', hairColor: '#9b7653', facialHair: 'short-beard' },
+  'Mohamed Salah': { hairStyle: 'curls', hairColor: '#241a15', facialHair: 'full-beard' }, Salah: { hairStyle: 'curls', hairColor: '#241a15', facialHair: 'full-beard' },
+  'Cristiano Ronaldo': { hairStyle: 'fade', hairColor: '#211815', facialHair: 'clean-shaven' }, Ronaldo: { hairStyle: 'fade', hairColor: '#211815', facialHair: 'clean-shaven' },
+  'Lionel Messi': { hairStyle: 'short', hairColor: '#573a2d', facialHair: 'full-beard' }, Messi: { hairStyle: 'short', hairColor: '#573a2d', facialHair: 'full-beard' },
+  'Neymar Jr.': { hairStyle: 'curls', hairColor: '#231815', facialHair: 'stubble' }, Neymar: { hairStyle: 'curls', hairColor: '#231815', facialHair: 'stubble' },
+  'Vinícius Jr.': { hairStyle: 'twists', hairColor: '#181413', facialHair: 'stubble' }, Vinícius: { hairStyle: 'twists', hairColor: '#181413', facialHair: 'stubble' },
+  Bellingham: { hairStyle: 'fade', hairColor: '#171312', facialHair: 'mustache' }, 'Jude Bellingham': { hairStyle: 'fade', hairColor: '#171312', facialHair: 'mustache' },
+  'Kevin De Bruyne': { hairStyle: 'short', hairColor: '#b67445', facialHair: 'light-stubble' }, 'De Bruyne': { hairStyle: 'short', hairColor: '#b67445', facialHair: 'light-stubble' },
+  'Sadio Mané': { hairStyle: 'short', hairColor: '#171312', facialHair: 'short-beard' }, Mané: { hairStyle: 'short', hairColor: '#171312', facialHair: 'short-beard' },
+  'Son Heung-min': { hairStyle: 'short', hairColor: '#171312', facialHair: 'clean-shaven' }, Son: { hairStyle: 'short', hairColor: '#171312', facialHair: 'clean-shaven' },
+  'Luka Modrić': { hairStyle: 'long', hairColor: '#b28c63', facialHair: 'light-stubble' }, Modrić: { hairStyle: 'long', hairColor: '#b28c63', facialHair: 'light-stubble' },
+  'Antoine Griezmann': { hairStyle: 'short', hairColor: '#b88f5c', facialHair: 'short-beard' }, Griezmann: { hairStyle: 'short', hairColor: '#b88f5c', facialHair: 'short-beard' },
+  'Robert Lewandowski': { hairStyle: 'short', hairColor: '#463323', facialHair: 'short-beard' }, Lewandowski: { hairStyle: 'short', hairColor: '#463323', facialHair: 'short-beard' },
+  'Julián Alvarez': { hairStyle: 'short', hairColor: '#34261e', facialHair: 'short-beard' },
+  'Julián Álvarez': { hairStyle: 'short', hairColor: '#34261e', facialHair: 'short-beard' },
+  'Achraf Hakimi': { hairStyle: 'short', hairColor: '#201714', facialHair: 'short-beard' }, 'Bukayo Saka': { hairStyle: 'short', hairColor: '#171312', facialHair: 'clean-shaven' },
+  'Cole Palmer': { hairStyle: 'short', hairColor: '#171312', facialHair: 'clean-shaven' }, 'Jamal Musiala': { hairStyle: 'curls', hairColor: '#171312', facialHair: 'clean-shaven' },
+  'Pedri': { hairStyle: 'short', hairColor: '#241a15', facialHair: 'clean-shaven' }, 'Lamine Yamal': { hairStyle: 'curls', hairColor: '#171312', facialHair: 'clean-shaven' },
+  'Virgil van Dijk': { hairStyle: 'curls', hairColor: '#171312', facialHair: 'full-beard' },
+  'Riyad Mahrez': { hairStyle: 'fade', hairColor: '#211815', facialHair: 'short-beard' }, Mahrez: { hairStyle: 'fade', hairColor: '#211815', facialHair: 'short-beard' },
+  'Alphonso Davies': { hairStyle: 'twists', hairColor: '#171312', facialHair: 'stubble' }, Davies: { hairStyle: 'twists', hairColor: '#171312', facialHair: 'stubble' },
+  'Jonathan David': { hairStyle: 'short', hairColor: '#171312', facialHair: 'short-beard' }, 'Cyle Larin': { hairStyle: 'short', hairColor: '#171312', facialHair: 'short-beard' },
+  'David Alaba': { hairStyle: 'short', hairColor: '#171312', facialHair: 'short-beard' }, Alaba: { hairStyle: 'short', hairColor: '#171312', facialHair: 'short-beard' },
+  'Declan Rice': { hairStyle: 'short', hairColor: '#9b7653', facialHair: 'clean-shaven' }, Rice: { hairStyle: 'short', hairColor: '#9b7653', facialHair: 'clean-shaven' },
+  'Bukayo Saka': { hairStyle: 'short', hairColor: '#171312', facialHair: 'clean-shaven' }, Saka: { hairStyle: 'short', hairColor: '#171312', facialHair: 'clean-shaven' },
+  'Phil Foden': { hairStyle: 'buzz-cut', hairColor: '#8a6b4a', facialHair: 'light-stubble' }, Foden: { hairStyle: 'buzz-cut', hairColor: '#8a6b4a', facialHair: 'light-stubble' },
+  'Ousmane Dembélé': { hairStyle: 'short', hairColor: '#171312', facialHair: 'stubble' }, Dembélé: { hairStyle: 'short', hairColor: '#171312', facialHair: 'stubble' },
+  'N’Golo Kanté': { hairStyle: 'short', hairColor: '#171312', facialHair: 'clean-shaven' },
+  'Lautaro Martínez': { hairStyle: 'short', hairColor: '#211815', facialHair: 'short-beard' }, Lautaro: { hairStyle: 'short', hairColor: '#211815', facialHair: 'short-beard' },
+  'Ángel Di María': { hairStyle: 'long', hairColor: '#b88f5c', facialHair: 'short-beard' }, 'Di María': { hairStyle: 'long', hairColor: '#b88f5c', facialHair: 'short-beard' },
+  'Nicolás Otamendi': { hairStyle: 'shaved', hairColor: '#39291f', facialHair: 'full-beard' }, Otamendi: { hairStyle: 'shaved', hairColor: '#39291f', facialHair: 'full-beard' },
+  'Joško Gvardiol': { hairStyle: 'short', hairColor: '#513a2c', facialHair: 'stubble' }, Gvardiol: { hairStyle: 'short', hairColor: '#513a2c', facialHair: 'stubble' },
+  'Federico Valverde': { hairStyle: 'short', hairColor: '#34261e', facialHair: 'short-beard' }, Valverde: { hairStyle: 'short', hairColor: '#34261e', facialHair: 'short-beard' },
+  'Rodri': { hairStyle: 'short', hairColor: '#34261e', facialHair: 'short-beard' }, 'Gavi': { hairStyle: 'short', hairColor: '#34261e', facialHair: 'clean-shaven' },
+  'Florian Wirtz': { hairStyle: 'short', hairColor: '#795a3f', facialHair: 'light-stubble' },
+  'Bruno Fernandes': { hairStyle: 'short', hairColor: '#39291f', facialHair: 'short-beard' }, 'João Félix': { hairStyle: 'short', hairColor: '#39291f', facialHair: 'mustache' },
+  'Federico Chiesa': { hairStyle: 'short', hairColor: '#513a2c', facialHair: 'light-stubble' },
 };
 
 const rosterData = {
@@ -290,7 +336,7 @@ function createPlayers(teamCode, players, positions) {
     if (!appearance) throw new Error(`Unknown appearance preset for ${teamCode} player ${name}`);
     const position = positions[index];
     if (!validPositions.has(position)) throw new Error(`Invalid player position for ${teamCode} player ${name}`);
-    return { name, number, appearance, position };
+    return { name, number, appearance: { ...appearance, facialHair: 'clean-shaven', ...(knownPlayerLooks[name] || {}) }, position };
   });
 }
 
@@ -311,9 +357,28 @@ export const playerBenches = Object.fromEntries(
   Object.entries(benchData).map(([teamCode, players]) => [teamCode, createPlayers(teamCode, players, benchPositions[teamCode])]),
 );
 
-for (const [teamCode, squad] of Object.entries({ ...additionalClubSquads, ...additionalInternationalSquads })) {
+for (const [teamCode, squad] of Object.entries({ ...additionalClubSquads, ...additionalInternationalSquads, ...leagueClubSquads, ...restOfWorldSquads, ...secondDivisionSquads })) {
   const players = createPlayers(teamCode, squad, squad.map((player) => player[3]));
   if (players.length !== 18) throw new Error(`Incomplete squad for ${teamCode}`);
   playerRosters[teamCode] = players.slice(0, 11);
   playerBenches[teamCode] = players.slice(11);
+}
+
+// Real international starters for the 29 participating nations added for the
+// 48-team World Cup. Existing 18-player national squads remain intact.
+const worldCupPositions = ['GK','RB','CB','CB','LB','DM','CM','CM','RW','LW','ST'];
+const worldCupReservePositions = ['GK','CB','RB','LB','DM','CM','ST'];
+const worldCupComplexions = {
+  ALG:'C', AUS:'B', AUT:'B', BIH:'B', CPV:'G', CAN:'B', COD:'G', CIV:'G', CUW:'C', CZE:'B',
+  ECU:'C', EGY:'C', GHA:'G', HAI:'G', IRN:'C', IRQ:'D', JOR:'C', KOR:'B', NZL:'B', PAN:'C',
+  PAR:'C', QAT:'C', KSA:'C', SCO:'B', RSA:'G', SWE:'B', TUN:'C', TUR:'C', UZB:'C',
+};
+for (const [code, names] of Object.entries(worldCupSquads)) {
+  const reserves = worldCupSubstitutes[code] || [];
+  if (names.length !== 11 || reserves.length !== 7 || new Set([...names, ...reserves]).size !== 18) throw new Error(`Incomplete World Cup squad for ${code}`);
+  const squad = [...names, ...reserves];
+  const baseLook=worldCupComplexions[code]||'C';
+  const players = createPlayers(code, squad.map((name, index) => [name, index + 1, baseLook]), [...worldCupPositions, ...worldCupReservePositions]);
+  playerRosters[code] = players.slice(0, 11);
+  playerBenches[code] = players.slice(11);
 }

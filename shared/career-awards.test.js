@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { availableAwardCeremonies, awardScene, ballonCountdown, buildAwardCandidates, competitionStage, decideLeagueChampion, decideSeasonAwards, teamTrophyForMatch } from './career-awards.js';
 import { createStatLine } from './match-stats.js';
+import { generateMatchdayResults } from './career-fixtures.js';
+import { standings } from './career-records.js';
 
 const rival = { id: 'B:Star', teamCode: 'B', team: 'Rivals', name: 'Star', role: 'attacker' };
 const keeper = { id: 'C:Keeper', teamCode: 'C', team: 'Keepers', name: 'Keeper', role: 'goalkeeper' };
@@ -64,6 +66,56 @@ test('club and national rivals only compete in the corresponding fixtures', () =
   assert.equal(national.competitions.LEAGUE, undefined);
 });
 
+test('full-season award rivals compete in their own leagues, including shorter seasons', () => {
+  const rivals = [
+    { ...rival, league: 'PREMIER LEAGUE', leagueSize: 20, international: false },
+    { ...keeper, league: 'BUNDESLIGA', leagueSize: 18, international: false },
+  ];
+  const records = [
+    match(1, { scheduleVersion: 2, competition: 'PREMIER LEAGUE', rivalTeams: ['X', 'Y'] }),
+    match(42, { scheduleVersion: 2, competition: 'FRIENDLY', rivalTeams: ['X', 'Y'] }),
+  ];
+  const [english, german] = buildAwardCandidates({ ...options(records), rivals });
+  assert.equal(english.competitions['PREMIER LEAGUE'].appearances, 2);
+  assert.equal(german.competitions.BUNDESLIGA.appearances, 1);
+  assert.equal(german.competitions['PREMIER LEAGUE'], undefined);
+});
+
+test('news award races use the selected league, including lower division tournament breaks', () => {
+  const rivals = [
+    { ...rival, league: 'PREMIER LEAGUE', leagueSize: 20, international: false },
+    { ...keeper, league: 'EFL CHAMPIONSHIP', leagueSize: 24, international: false },
+  ];
+  const records = [match(5, { scheduleVersion: 2, competition: 'WORLD CUP', international: true, rivalTeams: ['X', 'Y'] })];
+  const candidates = buildAwardCandidates({ ...options(records), rivals });
+  assert.equal(candidates[1].competitions['EFL CHAMPIONSHIP'].appearances, 1);
+  const awards = decideSeasonAwards({ ...options(records), rivals, domesticLeague: 'EFL CHAMPIONSHIP' });
+  const leagueAward = awards.find((award) => award.id === 'league-player');
+  assert.ok(leagueAward);
+  assert.ok(leagueAward.finalists.every((entry) => entry.team === 'Keepers'));
+});
+
+test('transferred players retain their performances for both clubs and leagues', () => {
+  const moved = {
+    ...rival, id: 'B:Star', teamCode: 'C', team: 'New Club', league: 'SERIE A', leagueSize: 20, international: false,
+    leagueSizes: { 'PREMIER LEAGUE': 20, 'SERIE A': 20 },
+    transferHistory: [{ season: 1, matchday: 23, fromCode: 'B', fromLeague: 'PREMIER LEAGUE' }],
+  };
+  const records = [
+    match(1, { scheduleVersion: 2, competition: 'PREMIER LEAGUE', rivalTeams: ['A', 'B'], rivals: [{ id: 'B:Star', stats: stats({ goals: 1 }), rating: 7 }] }),
+    match(24, { scheduleVersion: 2, competition: 'SERIE A', rivalTeams: ['A', 'C'], rivals: [{ id: 'B:Star', stats: stats({ goals: 2 }), rating: 8 }] }),
+  ];
+  const [candidate] = buildAwardCandidates({ ...options(records), rivals: [moved] });
+  assert.equal(candidate.competitions['PREMIER LEAGUE'].goals, 1);
+  assert.equal(candidate.competitions['SERIE A'].goals, 2);
+});
+
+test('legacy league awards remain available when rivals have domestic league metadata', () => {
+  const records = [match(1, { competition: 'ACADEMY LEAGUE', player: stats({ goals: 3 }), rating: 10 })];
+  const awards = decideSeasonAwards({ ...options(records), rivals: [{ ...rival, league: 'PREMIER LEAGUE', team: 'Club' }] });
+  assert.ok(awards.some((award) => award.id === 'golden-boot' && award.winner.isPlayer));
+});
+
 test('team trophies require a win and the World Cup requires both earlier rounds', () => {
   const cup = match(3, { competition: 'COPA DEL REY', homeGoals: 1, awayGoals: 1, shootout: 'home' });
   assert.equal(competitionStage(cup, []), 'SINGLE-MATCH FINAL');
@@ -78,15 +130,20 @@ test('team trophies require a win and the World Cup requires both earlier rounds
   assert.equal(teamTrophyForMatch(final, [first, second]).name, 'WORLD CUP');
 });
 
-test('league champion simulation includes actual results and is deterministic', () => {
+test('league champion uses the same saved results as the standings', () => {
   const clubs = ['Club', 'Rivals', 'Other', 'Fourth'].map((name, index) => ({ name, code: String(index) }));
-  const records = [1, 2, 4, 6].map((day) => match(day, { homeGoals: 20, awayGoals: 0 }));
-  const champion = decideLeagueChampion({ season: 1, records, clubs });
+  const records = [1, 2, 4, 6].map((day) => match(day, { competition: 'ACADEMY LEAGUE', homeGoals: 20, awayGoals: 0 }));
+  const simulatedFixtures = records.flatMap((record) => generateMatchdayResults(record, [], clubs, [{ name: 'X', code: 'X' }, { name: 'Y', code: 'Y' }]));
+  const champion = decideLeagueChampion({ season: 1, records, simulatedFixtures, clubs });
   assert.equal(champion.winner.name, 'Club');
   assert.equal(champion.winner.score, 12);
   assert.equal(champion.winner.isPlayer, true);
-  assert.deepEqual(decideLeagueChampion({ season: 1, records, clubs }), champion);
-  assert.throws(() => decideLeagueChampion({ season: 1, records, clubs: clubs.slice(0, 3) }), /even number/);
+  const leader = standings([...records, ...simulatedFixtures]).find((table) => table.competition === 'ACADEMY LEAGUE').rows[0];
+  assert.equal(champion.winner.name, leader.name);
+  assert.equal(champion.winner.score, leader.points);
+  assert.deepEqual(decideLeagueChampion({ season: 1, records, simulatedFixtures, clubs }), champion);
+  assert.equal(decideLeagueChampion({ season: 1, records: records.slice(1), simulatedFixtures, clubs }), null);
+  assert.throws(() => decideLeagueChampion({ season: 1, records, simulatedFixtures, clubs: clubs.slice(0, 3) }), /even number/);
 });
 
 test('ceremony script references each earned award, actual rival and winning team', () => {

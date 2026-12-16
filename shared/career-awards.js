@@ -1,14 +1,12 @@
 import { calculatePerformanceRating, createStatLine, MATCH_STAT_KEYS } from './match-stats.js';
+import { careerHash as hash, LEAGUE_MATCHDAYS } from './career-fixtures.js';
+import { standings } from './career-records.js';
+import { DOMESTIC_LEAGUES, SECOND_DIVISIONS, FULL_SEASON_BREAKS, leagueRound, leagueSchedule } from './league-schedule.js';
 
 const EUROPE = new Set(['CHAMPIONS LEAGUE', 'EUROPA LEAGUE', 'CONFERENCE LEAGUE']);
-const LEAGUES = new Set(['LEAGUE', 'ACADEMY LEAGUE']);
+const SEASON_LEAGUES = [...DOMESTIC_LEAGUES, ...SECOND_DIVISIONS];
+const LEAGUES = new Set(['LEAGUE', 'ACADEMY LEAGUE', ...SEASON_LEAGUES]);
 const CUPS = new Set(['EMIRATES CUP', 'TAÇA DE PORTUGAL', 'COPA DEL REY', 'DFB POKAL', 'COUPE DE FRANCE', 'COPPA ITALIA', 'PIXEL CUP']);
-
-function hash(value) {
-  let result = 2166136261;
-  for (const char of value) result = Math.imul(result ^ char.charCodeAt(0), 16777619);
-  return result >>> 0;
-}
 
 function simulatedMatch(candidate, season, matchday) {
   const roll = (key) => hash(`${candidate.id}:${season}:${matchday}:${key}`) / 4294967296;
@@ -52,7 +50,7 @@ function totals(candidate, filter = () => true) {
 
 export function buildAwardCandidates({ season, records, rivals, playerName, playerTeam, playerRole }) {
   const candidates = rivals.map((rival) => ({
-    ...rival, age: 18 + hash(rival.id) % 8 + season - 1, isPlayer: false, competitions: {},
+    ...rival, age: rival.age ?? (18 + hash(rival.id) % 8 + season - 1), isPlayer: false, competitions: {},
   }));
   const player = { id: 'career-player', name: playerName, team: playerTeam, role: playerRole, age: 18 + season - 1, isPlayer: true, competitions: {} };
   for (const record of records.filter((entry) => entry.season === season)) {
@@ -63,9 +61,32 @@ export function buildAwardCandidates({ season, records, rivals, playerName, play
       addAppearance(player, record.competition, { stats: record.player, rating: record.rating, bestGoalDistance: record.bestGoalDistance });
     }
     for (const candidate of candidates) {
+      let teamCode = candidate.teamCode, league = candidate.league;
+      for (const move of [...(candidate.transferHistory || [])].reverse()) {
+        if (move.season > record.season || (move.season === record.season && move.matchday >= record.matchday)) {
+          teamCode = move.fromCode;
+          league = move.fromLeague;
+        }
+      }
+      const leagueSize = candidate.leagueSizes?.[league] ?? candidate.leagueSize;
+      const observed = record.rivals?.find((rival) => rival.id === candidate.id || rival.id === `${teamCode}:${candidate.name}`);
+      if (record.scheduleVersion === 2 && !candidate.international && league && leagueSize) {
+        const round = SECOND_DIVISIONS.includes(league) ? record.matchday : leagueRound(record.matchday);
+        if (round) {
+          if (round <= 2 * (leagueSize - 1)) {
+            if (record.competition === league && record.rivalTeams?.includes(teamCode)) {
+              if (observed) addAppearance(candidate, league, observed);
+            } else {
+              addAppearance(candidate, league, simulatedMatch(candidate, season, record.matchday));
+            }
+          } else if (record.competition === 'FRIENDLY' && record.rivalTeams?.includes(teamCode)) {
+            if (observed) addAppearance(candidate, record.competition, observed);
+          }
+          continue;
+        }
+      }
       if (candidate.international !== undefined && candidate.international !== international) continue;
-      const observed = record.rivals?.find((rival) => rival.id === candidate.id);
-      if (record.rivalTeams?.includes(candidate.teamCode)) {
+      if (record.rivalTeams?.includes(teamCode)) {
         if (observed) addAppearance(candidate, record.competition, observed);
       } else {
         addAppearance(candidate, record.competition, simulatedMatch(candidate, season, record.matchday));
@@ -101,11 +122,15 @@ const AWARDS = [
   { id: 'world-cup-young', name: 'WORLD CUP BEST YOUNG PLAYER', filter: (c) => c === 'WORLD CUP', eligible: (c) => c.age < 21, score: (s) => s.rating * 2 + s.goals + s.assists + s.saves * .2, unit: 'points' },
 ];
 
-export function decideSeasonAwards({ season, records, rivals, playerName, playerTeam, playerRole }) {
+export function decideSeasonAwards({ season, records, rivals, playerName, playerTeam, playerRole, domesticLeague }) {
   const candidates = buildAwardCandidates({ season, records, rivals, playerName, playerTeam, playerRole });
+  const hasDomesticSeason = records.some((record) => record.season === season && record.scheduleVersion === 2 && SEASON_LEAGUES.includes(record.competition));
+  const playerLeague = domesticLeague || (hasDomesticSeason ? rivals.find((rival) => rival.team === playerTeam && rival.league)?.league : null);
+  const domesticAwards = new Set(['league-player', 'golden-boot', 'golden-glove']);
   const decided = AWARDS.flatMap((award) => {
     const finalists = candidates.filter((candidate) => !award.eligible || award.eligible(candidate)).flatMap((candidate) => {
-      const stats = totals(candidate, award.filter);
+      const filter = playerLeague && domesticAwards.has(award.id) ? (competition) => competition === playerLeague : award.filter;
+      const stats = totals(candidate, filter);
       if (stats.appearances < (award.minApps || 1)) return [];
       const score = Math.round(award.score(stats) * 10) / 10;
       if (award.positive && score <= 0) return [];
@@ -143,12 +168,14 @@ export function decideSeasonAwards({ season, records, rivals, playerName, player
   return decided;
 }
 
-export function competitionStage({ competition, season, matchday }, records) {
+export function competitionStage({ competition, season, matchday, scheduleVersion = 1, round }, records) {
+  if (round) return round;
   if (CUPS.has(competition) || EUROPE.has(competition) || competition === 'SEASON PLAYOFF') return 'SINGLE-MATCH FINAL';
   if (competition !== 'WORLD CUP') return '';
-  if (matchday !== 8) return 'KNOCKOUT ROUND';
-  const rounds = records.filter((match) => match.season === season && match.competition === 'WORLD CUP' && [5, 7].includes(match.matchday));
-  const qualified = [5, 7].every((day) => rounds.some((match) => match.matchday === day && (match.homeGoals > match.awayGoals || (match.homeGoals === match.awayGoals && match.shootout === 'home'))));
+  const [first, second, final] = scheduleVersion === 2 ? [FULL_SEASON_BREAKS[4], FULL_SEASON_BREAKS[6], FULL_SEASON_BREAKS[7]] : [5, 7, 8];
+  if (matchday !== final) return 'KNOCKOUT ROUND';
+  const rounds = records.filter((match) => match.season === season && match.competition === 'WORLD CUP' && [first, second].includes(match.matchday));
+  const qualified = [first, second].every((day) => rounds.some((match) => match.matchday === day && (match.homeGoals > match.awayGoals || (match.homeGoals === match.awayGoals && match.shootout === 'home'))));
   return qualified ? 'FINAL' : 'PLACEMENT MATCH';
 }
 
@@ -157,43 +184,55 @@ export function teamTrophyForMatch(record, seasonRecords) {
   const lost = record.homeGoals < record.awayGoals || (record.homeGoals === record.awayGoals && record.shootout === 'away');
   if (!won && !lost) return null;
   let name;
-  if (CUPS.has(record.competition) || EUROPE.has(record.competition) || record.competition === 'SEASON PLAYOFF') name = record.competition;
+  if (record.round) {
+    if (record.round === 'FINAL' && CUPS.has(record.competition)) name = record.competition;
+    if (record.round === 'FINAL' && record.competition === 'WORLD CUP') name = 'WORLD CUP';
+  } else if (CUPS.has(record.competition) || EUROPE.has(record.competition) || record.competition === 'SEASON PLAYOFF') name = record.competition;
   else if (record.competition === 'WORLD CUP' && competitionStage(record, seasonRecords) === 'FINAL') name = 'WORLD CUP';
   if (!name) return null;
   const team = won ? record.home : record.away;
   return { season: record.season, id: `team-${record.matchday}-${record.competition}`, name, kind: 'team', winner: { name: team, team, isPlayer: won }, finalists: [] };
 }
 
-export function decideLeagueChampion({ season, records, clubs }) {
+export function decideLeagueChampion({ season, records, simulatedFixtures, clubs }) {
   if (clubs.length < 2 || clubs.length % 2 !== 0 || new Set(clubs.map((club) => club.name)).size !== clubs.length) {
     throw new Error('League simulation requires an even number of distinct clubs');
   }
-  const table = new Map(clubs.map((club) => [club.name, { name: club.name, points: 0, goalsFor: 0, goalsAgainst: 0 }]));
-  const play = (home, away, homeGoals, awayGoals) => {
-    const h = table.get(home), a = table.get(away);
-    h.goalsFor += homeGoals; h.goalsAgainst += awayGoals;
-    a.goalsFor += awayGoals; a.goalsAgainst += homeGoals;
-    if (homeGoals > awayGoals) h.points += 3;
-    else if (awayGoals > homeGoals) a.points += 3;
-    else { h.points++; a.points++; }
-  };
-  for (const day of [1, 2, 4, 6]) {
-    const actual = records.find((record) => record.season === season && record.matchday === day && LEAGUES.has(record.competition));
-    const played = new Set();
-    if (actual && table.has(actual.home) && table.has(actual.away) && actual.home !== actual.away) {
-      play(actual.home, actual.away, actual.homeGoals, actual.awayGoals);
-      played.add(actual.home); played.add(actual.away);
-    }
-    const remaining = clubs.filter((club) => !played.has(club.name)).sort((a, b) => hash(`${season}:${day}:${a.code}`) - hash(`${season}:${day}:${b.code}`) || a.name.localeCompare(b.name));
-    for (let i = 0; i < remaining.length; i += 2) {
-      const home = remaining[i], away = remaining[i + 1];
-      play(home.name, away.name, hash(`${season}:${day}:${home.code}:home`) % 4, hash(`${season}:${day}:${away.code}:away`) % 4);
-    }
+
+  const clubNames = new Set(clubs.map((club) => club.name));
+  const matches = [...records, ...simulatedFixtures].filter((record) => record.season === season && LEAGUES.has(record.competition));
+  const competition = season === 1 ? 'ACADEMY LEAGUE' : 'LEAGUE';
+  if (matches.some((match) => match.competition !== competition || !LEAGUE_MATCHDAYS.includes(match.matchday))) return null;
+  for (const day of LEAGUE_MATCHDAYS) {
+    const teams = matches.filter((match) => match.matchday === day).flatMap((match) => [match.home, match.away]);
+    if (teams.length !== clubs.length || new Set(teams).size !== clubs.length || teams.some((name) => !clubNames.has(name))) return null;
   }
-  const rows = [...table.values()].sort((a, b) => b.points - a.points || (b.goalsFor - b.goalsAgainst) - (a.goalsFor - a.goalsAgainst) || b.goalsFor - a.goalsFor || a.name.localeCompare(b.name));
-  const playedClubs = new Set(records.filter((record) => record.season === season && !record.international && table.has(record.home)).map((record) => record.home));
+  const rows = standings(matches)[0].rows;
+  const playedClubs = new Set(records.filter((record) => record.season === season && !record.international && clubNames.has(record.home)).map((record) => record.home));
   const finalists = rows.slice(0, 3).map((row) => ({ name: row.name, team: row.name, isPlayer: playedClubs.has(row.name), score: row.points }));
   return { season, id: 'league-champion', name: season === 1 ? 'ACADEMY LEAGUE CHAMPION' : 'LEAGUE CHAMPION', kind: 'team', unit: 'points', winner: finalists[0], finalists };
+}
+
+export function decideDomesticChampions({ season, records, simulatedFixtures, clubs }) {
+  const allMatches = [...records, ...simulatedFixtures].filter((match) => match.season === season);
+  return DOMESTIC_LEAGUES.flatMap((league) => {
+    const members = clubs.filter((club) => club.league === league);
+    const schedule = leagueSchedule(members);
+    const matches = allMatches.filter((match) => match.competition === league);
+    for (let index = 0; index < schedule.length; index++) {
+      const actual = matches.filter((match) => leagueRound(match.matchday) === index + 1);
+      if (actual.length !== schedule[index].length) return [];
+      const pair = (a, b) => [a, b].sort().join('\0');
+      const expectedPairs = new Set(schedule[index].map(({ home, away }) => pair(home.name, away.name)));
+      const actualPairs = new Set(actual.map((match) => pair(match.home, match.away)));
+      if (actualPairs.size !== expectedPairs.size || [...actualPairs].some((item) => !expectedPairs.has(item))) return [];
+    }
+    if (matches.length !== schedule.length * members.length / 2) return [];
+    const rows = standings(matches)[0].rows;
+    const playedClubs = new Set(records.filter((match) => match.season === season && match.competition === league && !match.international).map((match) => match.home));
+    const finalists = rows.slice(0, 3).map((row) => ({ name: row.name, team: row.name, isPlayer: playedClubs.has(row.name), score: row.points }));
+    return [{ season, id: `league-champion-${league}`, name: `${league} CHAMPION`, kind: 'team', unit: 'points', winner: finalists[0], finalists }];
+  });
 }
 
 export function availableAwardCeremonies(career) {

@@ -1,3 +1,6 @@
+import { FULL_SEASON_BREAKS, leagueRound } from './league-schedule.js';
+import { domesticCupRound } from './career-structure.js';
+
 const DOMESTIC_CUPS = {
   '🇬🇧': 'EMIRATES CUP',
   '🏴': 'EMIRATES CUP',
@@ -11,11 +14,35 @@ const EUROPEAN = ['CHAMPIONS LEAGUE', 'EUROPA LEAGUE', 'CONFERENCE LEAGUE'];
 
 // Matchday slots within a career season. `knockout` fixtures must produce a winner.
 const CLUB_SLOTS = ['league', 'league', 'cup', 'league', 'europe', 'league', 'europe', 'playoff'];
+// A World Cup season uses all eight international windows for the 2026 format:
+// three group matches, then R32, R16, quarter-final, semi-final and final.
 const NATIONAL_SLOTS = ['friendly', 'qualifier', 'qualifier', 'friendly', 'world-cup', 'qualifier', 'world-cup', 'world-cup'];
+const WORLD_CUP_SLOTS = ['world-cup', 'world-cup', 'world-cup', 'world-cup', 'world-cup', 'world-cup', 'world-cup', 'world-cup'];
 
-export function careerCompetition({ season, matchday, international, flag }) {
-  const slots = international ? NATIONAL_SLOTS : CLUB_SLOTS;
-  const slot = slots[(matchday - 1) % slots.length];
+export function careerCompetition({ season, matchday, international, flag, scheduleVersion = 1, league, leagueSize, europeanCompetition, cupEntryTier = 'top' }) {
+  let slot;
+  if (scheduleVersion === 2) {
+    const round = leagueRound(matchday);
+    if (round && round <= 2 * (leagueSize - 1)) return { name: league, knockout: false };
+    if (round) return { name: 'FRIENDLY', knockout: false };
+    const index = FULL_SEASON_BREAKS.indexOf(matchday);
+    if (index < 0) throw new Error(`Invalid full-season matchday: ${matchday}`);
+    if (!international) {
+      const cupRound = domesticCupRound({ matchday, season, entryTier: cupEntryTier });
+      if (cupRound) return { name: DOMESTIC_CUPS[flag] || 'PIXEL CUP', knockout: true, round: cupRound.name };
+      if (index === 1 || index === 3) {
+        return { name: europeanCompetition || 'FRIENDLY', knockout: !!europeanCompetition && index === 3, ...(europeanCompetition ? { round: index === 1 ? 'LEAGUE PHASE' : 'KNOCKOUT PLAY-OFF' } : {}) };
+      }
+      return { name: 'FRIENDLY', knockout: false };
+    }
+    slot = international
+      ? ((season - 1) % 4 === 0 ? WORLD_CUP_SLOTS : NATIONAL_SLOTS)[index]
+      : CLUB_SLOTS[index];
+    if (slot === 'league') slot = 'friendly';
+  } else {
+    const slots = international ? ((season - 1) % 4 === 0 ? WORLD_CUP_SLOTS : NATIONAL_SLOTS) : CLUB_SLOTS;
+    slot = slots[(matchday - 1) % slots.length];
+  }
   if (slot === 'league') return { name: season === 1 ? 'ACADEMY LEAGUE' : 'LEAGUE', knockout: false };
   if (slot === 'friendly') return { name: 'FRIENDLY', knockout: false };
   if (slot === 'qualifier') return { name: 'WORLD CUP QUALIFIER', knockout: false };
