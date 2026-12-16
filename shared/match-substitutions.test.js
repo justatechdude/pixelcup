@@ -29,3 +29,16 @@ test('a goalkeeper replacement keeps the goalkeeper kit', () => {
   assert.equal(replacement.keeper, true);
   assert.equal(replacement.goalkeeperKit, '#f6d94a');
 });
+
+test('auto substitution replaces the weakest tired outfielder with a like-for-like bench player', async () => {
+  const { chooseAutoSubstitution } = await import('./match-substitutions.js');
+  const players = [
+    { keeper: true, position: 'GK', r: 4 },
+    { position: 'CM', r: 6.5, m: 70 },
+    { position: 'ST', r: 5.2, m: 40 },
+  ];
+  const bench = [{ position: 'GK' }, { position: 'CB' }, { position: 'LW' }];
+  const pick = (used = 0) => chooseAutoSubstitution(players, bench, (p) => p.r, (p) => p.m ?? 90, used);
+  assert.deepEqual(pick(), { outIndex: 2, benchIndex: 2 });
+  assert.equal(pick(5), null);
+});

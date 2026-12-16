@@ -39,7 +39,7 @@ test('goal assists only credit a distinct teammate on the scoring side', () => {
 });
 
 test('unsupported match statistics fail explicitly', () => {
-  assert.throws(() => recordStat(createStatLine(), null, 'fouls'), RangeError);
+  assert.throws(() => recordStat(createStatLine(), null, 'dribbles'), RangeError);
 });
 
 test('goal attribution prefers a shot, then credits the pass or controlled player for an unrecorded scoring touch', () => {

@@ -7,6 +7,10 @@ export const MATCH_STAT_KEYS = Object.freeze([
   'interceptions',
   'takeaways',
   'corners',
+  'fouls',
+  'yellowCards',
+  'redCards',
+  'offsides',
 ]);
 
 export function createStatLine() {
