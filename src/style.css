@@ -258,4 +258,13 @@
 .records-awards{display:grid;gap:8px;list-style:none;padding:0;margin:0}
 .records-awards li{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space-between;font:12px var(--mono)}
 .records-awards b{color:#d4e772}.records-awards span{color:#a2ad9b}
+.records-awards small{display:block;color:#a2ad9b;margin-top:5px;line-height:1.5}
+.records-card [data-award-ceremony]{margin:0 0 14px}
+.ballon-ceremony{border-color:#b89a56;background:#17151a}
+.ballon-ceremony h2{color:#f4dfaa}
+.ballon-ceremony .ballon-scene{aspect-ratio:8/5;border-color:#8f7445}
+.ballon-reveal{display:grid;gap:4px;padding:4px 0 15px}
+.ballon-reveal small,.ballon-reveal span,.ballon-note{font:12px var(--mono);color:#c3b38f}
+.ballon-reveal strong{font:800 30px var(--display);color:#f4dfaa}
+.ballon-note{line-height:1.5}
 @media(max-width:600px){.records-grid{grid-template-columns:1fr}.records-wide{grid-column:auto}.career-records{padding:12px}}

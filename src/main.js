@@ -8,6 +8,8 @@ import { buildPostInterview, buildPreInterview, clampFans, fanRapportChange, int
 import { LOAN_MATCHES, STATUS_LABELS, averageRating, buildMoveLines, buildOfferMeeting, buildStatusMeeting, buildWindowMeeting, evaluateOffer, evaluateStanding, nextSquadStatus, pickCutscene, pickOffers, SQUAD_STATUSES } from '../shared/story.js';
 import { calculateMatchXp } from '../shared/career-xp.js';
 import { renderCareerRecords } from './career-records-view.js';
+import { availableAwardCeremonies, awardScene, ballonCountdown, competitionStage, decideLeagueChampion, decideSeasonAwards, teamTrophyForMatch } from '../shared/career-awards.js';
+import { drawBallonCeremony } from './ballon-ceremony.js';
 import { decideFoulCard, getTrainingScenario, isInPenaltyBox, trainingScenarios } from '../shared/training-scenarios.js';
 import { applyPlayerSubstitution, chooseAutoSubstitution } from '../shared/match-substitutions.js';
 import { careerCompetition, shootoutWinner, EXTRA_TIME_END, EXTRA_TIME_HALF } from '../shared/competitions.js';
@@ -131,7 +133,7 @@ const defaultCareer = {
   name: 'Rookie', number: 10, appearance: defaultCareerAppearance, club: 'Manchester City', level: 1, xp: 20, goals: 0, role: 'attacker',
   position: 'ST', style: 'st-0', season: 1, matchday: 1, appearances: 0,
   international: false, internationalCaps: 0, storyBeat: 0,
-  careerStats: { keyPasses: 0, clearances: 0, saves: 0 }, records: [], upgrades: {}, fans: 50, form: [], ratings: [], loan: null, pendingWindow: null, status: 'rotation',
+  careerStats: { keyPasses: 0, clearances: 0, saves: 0 }, records: [], awards: [], awardCeremonies: [], upgrades: {}, fans: 50, form: [], ratings: [], loan: null, pendingWindow: null, status: 'rotation',
 };
 function normalizeCareerName(value) {
   return typeof value === 'string' ? value.replace(/[<>]/g, '').trim().slice(0, 18) : '';
@@ -163,6 +165,8 @@ function loadCareer(rawSave) {
       club: teams.clubs.some((team) => team.name === club) ? club : defaultCareer.club,
       careerStats: { ...defaultCareer.careerStats, ...saved.careerStats },
       records: Array.isArray(saved.records) ? saved.records : [],
+      awards: Array.isArray(saved.awards) ? saved.awards : [],
+      awardCeremonies: Array.isArray(saved.awardCeremonies) ? saved.awardCeremonies : [],
       upgrades: sanitizeUpgrades(saved.upgrades),
       fans: clampFans(Number.isFinite(saved.fans) ? saved.fans : 50),
       ratings: Array.isArray(saved.ratings) ? saved.ratings.filter((r) => Number.isFinite(r)).slice(-6) : [],
@@ -173,7 +177,7 @@ function loadCareer(rawSave) {
     };
   } catch (error) {
     console.warn('Career save could not be loaded; starting a new career.', error);
-    return { ...defaultCareer, careerStats: { ...defaultCareer.careerStats }, records: [], upgrades: {} };
+    return { ...defaultCareer, careerStats: { ...defaultCareer.careerStats }, records: [], awards: [], awardCeremonies: [], upgrades: {} };
   }
 }
 function loadSettings() {
@@ -224,6 +228,10 @@ function allowsTeamControl() {
 
 function recordMatchStat(side, player, stat) {
   recordStat(state.matchFacts[side], player, stat);
+  if (stat === 'shots' && player) {
+    const right = side === 'home' ? state.attackRight : !state.attackRight;
+    player.awardShotDistance = state.deadBall?.kind === 'PENALTY' ? 0 : Math.hypot((state.ball.x - (right ? 952 : 8)) * 105 / 960, (state.ball.y - 240) * 68 / 480);
+  }
 }
 
 function addLog(kind, text) {
@@ -500,6 +508,17 @@ let pendingTone = null;
 let lastMatchRating = null;
 let pendingStatusChange = null;
 const pendingMoves = [];
+function awardRole(position) {
+  if (position === 'GK') return 'goalkeeper';
+  if (['LB', 'CB', 'RB', 'LWB', 'RWB'].includes(position)) return 'defender';
+  if (['DM', 'CDM', 'CM', 'AM', 'CAM', 'LM', 'RM'].includes(position)) return 'midfielder';
+  return 'attacker';
+}
+function awardRivals() {
+  return [[teams.clubs, false], [teams.international, true]].flatMap(([list, international]) => list.flatMap((team) => playerRosters[team.code].map((player) => ({
+    id: `${team.code}:${player.name}`, teamCode: team.code, team: team.name, name: player.name, appearance: player.appearance, role: awardRole(player.position), international,
+  }))));
+}
 function nextCareerCompetition() {
   return careerCompetition({ season: state.career.season, matchday: state.career.matchday, international: state.career.international, flag: state.career.international ? '' : careerClub().flag });
 }
@@ -508,14 +527,32 @@ function completeCareerMatch() {
   state.career.resultPending=true;
   const won=state.score[0]>state.score[1]||(state.score[0]===state.score[1]&&state.shootout?.winner==='home');
   const recordedPlayer = [...state.home, ...state.bench.home, ...state.sentOff.home].find((player) => player.isCareer);
-  state.career.records.push({
+  const record = {
     season: state.career.season, matchday: state.career.matchday, competition: state.competition,
     home: state.homeTeam.name, away: state.awayTeam.name,
     homeGoals: state.score[0], awayGoals: state.score[1], shootout: state.shootout?.winner || null,
     team: { ...state.matchFacts.home },
     player: recordedPlayer && recordedPlayer.minutesPlayed > 0 ? { ...recordedPlayer.matchStats } : null,
     rating: recordedPlayer ? calculatePerformanceRating(recordedPlayer.matchStats, recordedPlayer.minutesPlayed) : null,
-  });
+    playerRole: state.career.role, bestGoalDistance: recordedPlayer?.bestGoalDistance || 0, international: state.career.international,
+    rivalTeams: [state.homeTeam.code, state.awayTeam.code],
+    rivals: ['home', 'away'].flatMap((side) => [...state[side], ...state.bench[side], ...state.sentOff[side]]
+      .filter((player) => !player.isCareer && player.minutesPlayed > 0)
+      .map((player) => ({
+        id: `${state[`${side}Team`].code}:${player.name}`, stats: { ...player.matchStats },
+        rating: calculatePerformanceRating(player.matchStats, player.minutesPlayed), bestGoalDistance: player.bestGoalDistance || 0,
+      }))),
+  };
+  state.career.records.push(record);
+  const trophy = teamTrophyForMatch(record, state.career.records);
+  const newAwards = trophy ? [trophy] : [];
+  if (record.matchday === 8) {
+    newAwards.push(decideLeagueChampion({ season: record.season, records: state.career.records, clubs: teams.clubs }));
+    newAwards.push(...decideSeasonAwards({ season: record.season, records: state.career.records, rivals: awardRivals(), playerName: state.career.name, playerTeam: record.home, playerRole: state.career.role }));
+  }
+  state.career.awards.push(...newAwards);
+  const wonAwards = newAwards.filter((award) => award.winner.isPlayer);
+  if (wonAwards.length) state.career.awardCeremonies.push(wonAwards);
   if(state.careerSuspendedMatch){state.career.suspension=Math.max(0,(state.career.suspension||0)-1);}
   else{
     state.career.appearances++;
@@ -911,7 +948,9 @@ function careerScreen() {
   view.innerHTML=`<div class="sub-screen career-screen"><div class="sub-heading"><div><div class="eyebrow">YOUR STORY, YOUR WAY</div><h1>ONE KICK AT A TIME.</h1><p>Season ${state.career.season} · Matchday ${state.career.matchday} · ${nextCareerCompetition().name}${nextCareerCompetition().knockout?' · KNOCKOUT':''} · ${stage}${state.career.suspension?' · 🟥 SUSPENDED NEXT MATCH':''}</p></div><span class="sub-stamp">SZN<br><b>${String(state.career.season).padStart(2,'0')}</b></span></div>${savesPanel}${builder}${customization}<div class="career-overview"><article class="player-card"><span class="card-tag">PLAYER PROFILE <b>ACTIVE</b></span><div id="career-player-preview" class="big-avatar" data-hair-style="${appearance.hairStyle}" style="--career-skin:${appearance.skinTone};--career-hair:${appearance.hairColor}"><span id="career-player-preview-initial">${careerInitial}</span></div><h2 id="career-player-preview-name">${careerName.toUpperCase()}</h2><span id="career-shirt-preview" class="career-shirt-number">#${state.career.number}</span><span class="player-position">${state.career.position} <i>·</i> ${profile.name.toUpperCase()}</span><span class="player-club">${state.career.international?'🇺🇸 NATIONAL TEAM · ':''}${escapeHtml(state.career.club.toUpperCase())}</span><div class="career-ovr"><b>${careerOverall()}</b><span>OVERALL</span></div><div class="career-attributes">${role.stats.map((label,i)=>`<div class="career-attribute"><span>${label}</span><div class="attribute-meter"><i style="width:${attributeValue(profile.values[i],state.career.upgrades,label)}%"></i></div><b>${attributeValue(profile.values[i],state.career.upgrades,label)}</b>${upgradePoints>0?`<button class="attr-up" data-career-upgrade="${label}" aria-label="Upgrade ${label}">+</button>`:'<i></i>'}</div>`).join('')}</div>${upgradePoints>0?`<div class="upgrade-points">★ ${upgradePoints} UPGRADE POINT${upgradePoints>1?'S':''} · PICK AN ATTRIBUTE (+2)</div>`:''}<div class="level-line"><span>LEVEL ${state.career.level}</span><span>${state.career.xp} / 100 XP</span></div><div class="xp-track"><i style="width:${state.career.xp}%"></i></div><p class="career-record">SQUAD ${STATUS_LABELS[state.career.status]||'ROTATION PLAYER'}${state.career.loan?` · ON LOAN FROM ${escapeHtml(state.career.loan.parent.toUpperCase())} (${state.career.loan.matchesLeft} LEFT)`:''}</p><p class="career-record">FAN RAPPORT ${state.career.fans??50}/100 · FORM ${(state.career.form||[]).join(' ')||'—'}</p><p class="career-record">${state.career.appearances} APPS · ${state.career.goals} GOALS · ${state.career.internationalCaps} CAPS</p></article><div class="career-right"><article class="objective-card"><div class="objective-label"><span>✳ &nbsp; THE STORY SO FAR</span><span>${stage}</span></div><h2>${state.career.international?'A CALL FROM THE NATIONAL TEAM.':'A CITY, A CLUB, A DREAM.'}</h2><p>${story}</p><div class="objective-progress"><span>CALL-UP TARGET · ${criterion.label}</span><b>${Math.min(criterion.value,criterion.required)} <i>/ ${criterion.required}</i></b></div><div class="progress-track"><i style="width:${Math.min(100,criterion.value/criterion.required*100)}%"></i></div><div class="objective-progress"><span>LEVEL 3 · THREE APPEARANCES</span><b>LV ${state.career.level} <i>· ${state.career.appearances}/3 APP</i></b></div></article><article class="journey-card"><span class="card-tag">SEASON ${state.career.season} · ${escapeHtml(state.career.club.toUpperCase())}</span><div class="journey-stages"><div class="stage ${state.career.season===1?'active':''}"><b>01</b><span>ACADEMY</span><i>${state.career.season>1?'COMPLETE':'8 MATCHDAYS'}</i></div><div class="stage ${state.career.season===2?'active':''}"><b>02</b><span>FIRST TEAM</span><i>SEASON 2</i></div><div class="stage ${state.career.season>=3?'active':''}"><b>03</b><span>PIXEL CUP</span><i>SEASON 3</i></div><div class="stage ${state.career.international?'active':''}"><b>★</b><span>INTERNATIONAL</span><i>${state.career.international?'CALLED UP':`LV 3 + 3 APPS + ${criterion.required} ${criterion.label}`}</i></div></div></article><button class="pixel-button career-match-button" data-action="career-match">${state.career.international?'PLAY INTERNATIONAL MATCH':'PLAY CLUB MATCH'} <span>→</span></button></div></div></div>`;
   const builderElement = view.querySelector('.player-builder');
   const customizationElement = view.querySelector('.career-customization');
-  view.querySelector('.sub-heading').insertAdjacentHTML('afterend', renderCareerRecords(state.career, state.recordsSeason));
+  const stageLabel = competitionStage({ competition: nextCareerCompetition().name, season: state.career.season, matchday: state.career.matchday }, state.career.records);
+  if (stageLabel) view.querySelector('.sub-heading p').append(` · ${stageLabel}`);
+  view.querySelector('.sub-heading').insertAdjacentHTML('afterend', renderCareerRecords(state.career, state.recordsSeason, awardRivals()));
   builderElement.insertAdjacentHTML('beforebegin', `<div class="career-editor">
     <aside class="career-character-card" aria-label="Career player preview">
       <span class="career-character-kicker">YOUR PLAYER <b>LIVE PREVIEW</b></span>
@@ -1253,7 +1292,17 @@ function drawStoryScene(canvas, scene, t, team, extra = {}) {
     ctx.restore();
   };
   const me = (x, y) => sprite(x, y, state.career.appearance, String(state.career.number));
-  if (scene === 'celebrate') {
+  if (scene === 'awards') {
+    R('#191523', 0, 0, 192, 96); R('#443652', 0, 9, 192, 48); R('#8e7045', 0, 65, 192, 31);
+    R('#c8a448', 12, 14, 168, 3); R('#c8a448', 12, 14, 3, 43); R('#c8a448', 177, 14, 3, 43);
+    R('#f4d57a', 88, 17, 16, 3); R('#e4b93b', 91, 20, 10, 10); R('#a77824', 94, 30, 4, 6); R('#e4b93b', 89, 36, 14, 3);
+    R('#3a3042', 75, 67, 42, 13); R('#d6b85f', 79, 67, 34, 2);
+    const hop = Math.abs(Math.sin(t * 3)) * 2;
+    me(96, 61 - hop);
+    const colors = ['#e0b43c', '#f2f0e5', '#d9503f'];
+    for (let i = 0; i < 32; i++) R(colors[i % colors.length], (i * 43 + Math.sin(t + i) * 5 + 192) % 192, (t * 15 + i * 19) % 96, 2, 2);
+    if (Math.sin(t * 5) > .96) { ctx.globalAlpha = .3; R('#fff', 0, 0, 192, 96); ctx.globalAlpha = 1; }
+  } else if (scene === 'celebrate') {
     drawStadiumBackdrop(R);
     const hop = (i) => -Math.abs(Math.sin(t * 6 + i)) * 9;
     sprite(30, 62 + hop(1), teammateLooks[0], '9'); sprite(162, 62 + hop(2), teammateLooks[1], '4');
@@ -1319,7 +1368,7 @@ function drawStoryScene(canvas, scene, t, team, extra = {}) {
 function showCutscene({ title, scene, lines }, onDone, opts = {}) {
   const dialog = document.createElement('dialog');
   dialog.className = 'interview cutscene';
-  dialog.innerHTML = `<h2>${escapeHtml(title)}</h2><canvas class="interview-scene" width="192" height="96"></canvas><p class="interview-line" aria-live="polite"></p><div class="interview-answers"><button type="button" class="interview-answer cutscene-next"></button></div>`;
+  dialog.innerHTML = `<h2>${escapeHtml(title)}</h2><canvas class="interview-scene" width="192" height="96"></canvas><p class="interview-line" aria-live="polite"></p><div class="interview-answers"><button type="button" class="interview-answer cutscene-next"></button></div>${opts.skippable ? '<button type="button" class="interview-skip">SKIP CEREMONY →</button>' : ''}`;
   document.body.append(dialog);
   dialog.showModal();
   const canvas = dialog.querySelector('canvas');
@@ -1355,6 +1404,7 @@ function showCutscene({ title, scene, lines }, onDone, opts = {}) {
     }
     step++; if (step < lines.length) show(); else close();
   });
+  dialog.querySelector('.interview-skip')?.addEventListener('click', close);
   dialog.addEventListener('cancel', (e) => e.preventDefault());
   show();
 }
@@ -1428,6 +1478,84 @@ function showPendingMoves(done) {
   if (!move) { done(); return; }
   showMove(move, () => showPendingMoves(done));
 }
+function showBallonCeremony(award, done) {
+  const frames = ballonCountdown(award, awardRivals());
+  if (!frames.some((frame) => frame.rank === 1 && frame.isPlayer)) {
+    throw new Error("Cannot display Ballon d'Or ceremony without the saved player winner");
+  }
+  const dialog = document.createElement('dialog');
+  dialog.className = 'interview cutscene ballon-ceremony';
+  dialog.setAttribute('aria-labelledby', 'ballon-title');
+  dialog.innerHTML = `<h2 id="ballon-title">BALLON D'OR · SEASON ${escapeHtml(award.season)}</h2>
+    <canvas class="interview-scene ballon-scene" width="192" height="120" role="img"></canvas>
+    <div class="ballon-reveal" aria-live="polite"><small></small><strong></strong><span></span></div>
+    ${frames.length < 10 ? '<p class="ballon-note">This saved award has an incomplete shortlist; only available finalists are shown.</p>' : ''}
+    <div class="interview-answers"><button type="button" class="interview-answer ballon-next"></button></div>
+    <button type="button" class="interview-skip">SKIP CEREMONY →</button>`;
+  document.body.append(dialog);
+  dialog.showModal();
+  const canvas = dialog.querySelector('canvas'), reveal = dialog.querySelector('.ballon-reveal');
+  const next = dialog.querySelector('.ballon-next');
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let index = 0, timer, raf, closed = false;
+  const draw = (time) => {
+    drawBallonCeremony(canvas, frames[index], state.career.appearance, reducedMotion.matches ? 0 : time / 1000);
+    raf = requestAnimationFrame(draw);
+  };
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    clearTimeout(timer);
+    cancelAnimationFrame(raf);
+    dialog.close();
+    dialog.remove();
+    done();
+  };
+  const show = () => {
+    clearTimeout(timer);
+    const finalist = frames[index];
+    const winner = finalist.rank === 1;
+    reveal.querySelector('small').textContent = winner ? 'THE WINNER · #1' : `VOTING RESULTS · #${finalist.rank}`;
+    reveal.querySelector('strong').textContent = finalist.name;
+    reveal.querySelector('span').textContent = `${finalist.team} · ${finalist.score} ${award.unit}`;
+    canvas.setAttribute('aria-label', winner ? `${finalist.name} in a suit holding the Ballon d'Or` : `${finalist.name}, ranked ${finalist.rank}, in a suit`);
+    next.textContent = winner ? 'CONTINUE ▶' : 'NEXT NOMINEE ▶';
+    if (!winner) timer = setTimeout(() => { index++; show(); }, 2400);
+  };
+  next.addEventListener('click', () => {
+    if (frames[index].rank === 1) close();
+    else { index++; show(); }
+  });
+  dialog.querySelector('.interview-skip').addEventListener('click', close);
+  dialog.addEventListener('cancel', (event) => event.preventDefault());
+  show();
+  raf = requestAnimationFrame(draw);
+}
+function showPendingAwards(done) {
+  const ceremony = availableAwardCeremonies(state.career)[0];
+  if (!ceremony) { done?.(); return; }
+  const { index, awards } = ceremony;
+  const removeAwards = (watched) => {
+    const remaining = state.career.awardCeremonies[index].filter((award) => !watched.includes(award));
+    if (remaining.length) state.career.awardCeremonies[index] = remaining;
+    else state.career.awardCeremonies.splice(index, 1);
+    saveCareer();
+    showPendingAwards(done);
+  };
+  const ballonIndex = awards.findIndex((award) => award.id === 'ballon-dor' && award.winner.isPlayer);
+  if (ballonIndex !== -1) {
+    showBallonCeremony(awards[ballonIndex], () => removeAwards([awards[ballonIndex]]));
+    return;
+  }
+  const team = [...teams.clubs, ...teams.international].find((item) => item.name === awards[0].winner.team);
+  showCutscene(awardScene(awards, state.career.name), () => removeAwards(awards), { team, skippable: true });
+}
+function beginCareerMatch() {
+  showPendingAwards(() => {
+    const c=state.career,comp=nextCareerCompetition(),form=c.form||[],tail=(r)=>{let n=0;for(let i=form.length-1;i>=0&&form[i]===r;i--)n++;return n;};
+    showInterview(buildPreInterview({season:c.season,matchday:c.matchday,level:c.level,role:c.role,competition:comp.name,opponent:opponentNameFor(),suspended:(c.suspension||0)>0,losingRun:tail('L'),winningRun:tail('W')}),(tone)=>{pendingTone=tone;startGame('career');});
+  });
+}
 function showGoodFormOffer(offer, done) {
   const parent = state.career.club;
   const suitor = pickOffers(teams.clubs.map((c) => c.name), parent, 1)[0];
@@ -1464,7 +1592,7 @@ function runCareerStory(ctx) {
   let losingRun = 0;
   for (let i = form.length - 1; i >= 0 && form[i] === 'L'; i--) losingRun++;
   const scene = pickCutscene({ ...ctx, name: state.career.name.toUpperCase(), rating: lastMatchRating, knockout: state.knockout, international: state.career.international, losingRun });
-  const afterScene = () => showStatusChange(() => showPendingMoves(() => checkTransferWindow()));
+  const afterScene = () => showPendingAwards(() => showStatusChange(() => showPendingMoves(() => checkTransferWindow())));
   if (scene) showCutscene(scene, () => { applyStoryEffect(scene.effect); saveCareer(); afterScene(); });
   else afterScene();
 }
@@ -1900,6 +2028,7 @@ function setupGame() {
     const assister = resolveGoalAssist(team === 0, scorerPlayer, state.lastPassBy || state.lastAssistBy);
     if (needsShotStat) recordMatchStat(side, scorerPlayer, 'shots');
     recordMatchStat(side,scorerPlayer,'goals');
+    if (scorerPlayer && scorerPlayer === state.lastShotBy) scorerPlayer.bestGoalDistance = Math.max(scorerPlayer.bestGoalDistance || 0, scorerPlayer.awardShotDistance || 0);
     if (assister) recordMatchStat(side, assister, 'assists');
     state.lastAssistBy = null;
     state.possessionSide=null;
@@ -2893,7 +3022,7 @@ app.addEventListener('change',(event)=>{
   if(control.matches('[data-records-season]')){
     state.recordsSeason=Number(control.value);
     const records=view.querySelector('.career-records');
-    records.outerHTML=renderCareerRecords(state.career, state.recordsSeason);
+    records.outerHTML=renderCareerRecords(state.career, state.recordsSeason, awardRivals());
     view.querySelector('.career-records').open=true;
     view.querySelector('[data-records-season]').focus();
   }else if(control.matches('[data-career-club]')){
@@ -2978,7 +3107,9 @@ app.addEventListener('click',(e)=>{
   if(styleChoice){state.career.style=styleChoice.dataset.careerStyle;saveCareer();renderScreen();return;}
   const scenarioChoice=e.target.closest('[data-practice-scenario]');
   if(scenarioChoice&&state.screen==='practice'){state.practiceScenario=getTrainingScenario(scenarioChoice.dataset.practiceScenario).id;practiceScreen();return;}
-  const nav=e.target.closest('[data-nav]'),action=e.target.closest('[data-action]'),diff=e.target.closest('[data-difficulty]');if(nav){state.screen=nav.dataset.nav;renderScreen();}if(action){const a=action.dataset.action;if(a==='close-settings')settingsDialog.close();if(a==='career'){state.screen='career';renderScreen();}if(a==='practice'){state.screen='practice';renderScreen();}if(a==='quick'){startGame('exhibition');}if(a==='kickoff'){startGame('exhibition',state.exhibitionMode);}if(a==='career-match'){const c=state.career,comp=nextCareerCompetition(),form=c.form||[],tail=(r)=>{let n=0;for(let i=form.length-1;i>=0&&form[i]===r;i--)n++;return n;};showInterview(buildPreInterview({season:c.season,matchday:c.matchday,level:c.level,role:c.role,competition:comp.name,opponent:opponentNameFor(),suspended:(c.suspension||0)>0,losingRun:tail('L'),winningRun:tail('W')}),(tone)=>{pendingTone=tone;startGame('career');});}if(a==='practice-start'){startGame('practice');}}if(diff){state.difficulty=diff.dataset.difficulty;saveSettings();document.querySelectorAll('[data-difficulty]').forEach(b=>b.classList.toggle('selected',b===diff));}
+  const awardButton=e.target.closest('[data-award-ceremony]');
+  if(awardButton&&state.screen==='career'){showPendingAwards(()=>{careerScreen();const records=view.querySelector('.career-records');records.open=true;});return;}
+  const nav=e.target.closest('[data-nav]'),action=e.target.closest('[data-action]'),diff=e.target.closest('[data-difficulty]');if(nav){state.screen=nav.dataset.nav;renderScreen();}if(action){const a=action.dataset.action;if(a==='close-settings')settingsDialog.close();if(a==='career'){state.screen='career';renderScreen();}if(a==='practice'){state.screen='practice';renderScreen();}if(a==='quick'){startGame('exhibition');}if(a==='kickoff'){startGame('exhibition',state.exhibitionMode);}if(a==='career-match'){beginCareerMatch();}if(a==='practice-start'){startGame('practice');}}if(diff){state.difficulty=diff.dataset.difficulty;saveSettings();document.querySelectorAll('[data-difficulty]').forEach(b=>b.classList.toggle('selected',b===diff));}
 });
 app.addEventListener('click',(event)=>{
   const button=event.target.closest('#difficulty-toggle');
