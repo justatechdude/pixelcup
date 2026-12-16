@@ -33,6 +33,7 @@ npm run dev
 - AI goalkeepers hold saves briefly, then look for an open teammate; your keeper prefers passing to your controlled player when they are open. Opposing field players stay clear until the keeper releases the ball.
 - Selected recorded crowd loops and chant clips play during matches. Recorded voice clips cover first goals, halftime leads, and drawn full time; kickoff uses the pack's whistle. No synthetic text-to-speech is used, so events without a matching recording have crowd and effects only. The audio files are a small subset of the user-authorized pack, not the full archive. Game sounds are on by default for new players and can be muted in the profile menu; saved sound preferences are respected.
 - Career progress, sound preference, and AI difficulty are saved in the browser's local storage.
+- The career record book shows season and career player stats, team stats, standings, and award history for completed matches recorded after this update. Standings include only played league and qualifier matches, not simulated fixtures; teams may have played different numbers of games. Shootouts count toward team wins and losses but not league scores. At season end, earn Goal Machine for 5 player goals, Playmaker for 3 assists, and Consistent Performer for a 7.5 average match rating in at least 3 appearances. Older saves retain their progress, but unrecorded past matches cannot be reconstructed.
 - Open the profile menu to toggle sound and review controls.
 
 ## Verify

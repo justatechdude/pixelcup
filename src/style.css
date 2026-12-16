@@ -234,3 +234,28 @@
 .interview-answer.tone-confident{border-color:#e0b43c}
 .interview-skip{margin-top:12px;background:none;border:0;color:#9aa58a;cursor:pointer;font:inherit}
 .career-record{font:12px var(--mono);color:#b7c499;margin:8px 0 0;text-align:left;letter-spacing:.02em}
+.career-records{margin-top:18px;padding:18px;background:#19241c;border:1px solid #3a473a}
+.career-records summary{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;color:#a7b1a3;font:12px var(--mono)}
+.career-records summary strong{display:block;margin:5px 0;font:800 28px var(--display);color:#f2f0e5}
+.career-records .builder-heading{margin-top:12px}
+.records-season{display:grid;gap:5px;font:12px var(--mono);color:#a7b1a3}
+.records-season select{background:#111a14;border:1px solid #56614d;color:#f2f0e5;padding:7px}
+.records-note,.records-empty{color:#a2ad9b;font:12px/1.5 var(--mono);margin:8px 0 12px}
+.records-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.records-card{min-width:0;padding:15px;background:#202c22;border:1px solid #3d4a3e}
+.records-wide{grid-column:1/-1}
+.records-card h3,.records-card h4{margin:0 0 10px;color:#d4e772;font:700 15px var(--display);letter-spacing:.8px}
+.records-card h4{margin-top:15px;color:#e8e8d8}
+.records-values{display:grid;grid-template-columns:repeat(auto-fit,minmax(75px,1fr));gap:12px}
+.records-values div{display:grid;gap:3px}
+.records-values b{font:700 22px var(--display)}
+.records-values span{font:11px var(--mono);color:#a2ad9b}
+.records-table-wrap{overflow-x:auto}
+.records-card table{width:100%;border-collapse:collapse;font:12px var(--mono);white-space:nowrap}
+.records-card th,.records-card td{padding:8px;text-align:right;border-bottom:1px solid #3a473a}
+.records-card th:first-child{text-align:left}
+.records-card thead th{color:#a7b1a3;font-weight:400}
+.records-awards{display:grid;gap:8px;list-style:none;padding:0;margin:0}
+.records-awards li{display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space-between;font:12px var(--mono)}
+.records-awards b{color:#d4e772}.records-awards span{color:#a2ad9b}
+@media(max-width:600px){.records-grid{grid-template-columns:1fr}.records-wide{grid-column:auto}.career-records{padding:12px}}

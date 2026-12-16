@@ -7,6 +7,7 @@ import { overallRating } from '../shared/career-rating.js';
 import { buildPostInterview, buildPreInterview, clampFans, fanRapportChange, interviewXpBonus } from '../shared/interviews.js';
 import { LOAN_MATCHES, STATUS_LABELS, averageRating, buildMoveLines, buildOfferMeeting, buildStatusMeeting, buildWindowMeeting, evaluateOffer, evaluateStanding, nextSquadStatus, pickCutscene, pickOffers, SQUAD_STATUSES } from '../shared/story.js';
 import { calculateMatchXp } from '../shared/career-xp.js';
+import { renderCareerRecords } from './career-records-view.js';
 import { decideFoulCard, getTrainingScenario, isInPenaltyBox, trainingScenarios } from '../shared/training-scenarios.js';
 import { applyPlayerSubstitution, chooseAutoSubstitution } from '../shared/match-substitutions.js';
 import { careerCompetition, shootoutWinner, EXTRA_TIME_END, EXTRA_TIME_HALF } from '../shared/competitions.js';
@@ -130,7 +131,7 @@ const defaultCareer = {
   name: 'Rookie', number: 10, appearance: defaultCareerAppearance, club: 'Manchester City', level: 1, xp: 20, goals: 0, role: 'attacker',
   position: 'ST', style: 'st-0', season: 1, matchday: 1, appearances: 0,
   international: false, internationalCaps: 0, storyBeat: 0,
-  careerStats: { keyPasses: 0, clearances: 0, saves: 0 }, upgrades: {}, fans: 50, form: [], ratings: [], loan: null, pendingWindow: null, status: 'rotation',
+  careerStats: { keyPasses: 0, clearances: 0, saves: 0 }, records: [], upgrades: {}, fans: 50, form: [], ratings: [], loan: null, pendingWindow: null, status: 'rotation',
 };
 function normalizeCareerName(value) {
   return typeof value === 'string' ? value.replace(/[<>]/g, '').trim().slice(0, 18) : '';
@@ -161,6 +162,7 @@ function loadCareer(rawSave) {
       },
       club: teams.clubs.some((team) => team.name === club) ? club : defaultCareer.club,
       careerStats: { ...defaultCareer.careerStats, ...saved.careerStats },
+      records: Array.isArray(saved.records) ? saved.records : [],
       upgrades: sanitizeUpgrades(saved.upgrades),
       fans: clampFans(Number.isFinite(saved.fans) ? saved.fans : 50),
       ratings: Array.isArray(saved.ratings) ? saved.ratings.filter((r) => Number.isFinite(r)).slice(-6) : [],
@@ -171,7 +173,7 @@ function loadCareer(rawSave) {
     };
   } catch (error) {
     console.warn('Career save could not be loaded; starting a new career.', error);
-    return { ...defaultCareer, careerStats: { ...defaultCareer.careerStats }, upgrades: {} };
+    return { ...defaultCareer, careerStats: { ...defaultCareer.careerStats }, records: [], upgrades: {} };
   }
 }
 function loadSettings() {
@@ -202,7 +204,7 @@ const state = {
   possessionSide: null, possessionPlayer: null, lastShotBy: null, lastPassBy: null, lastAssistBy: null,
   score: [0, 0], time: 0, running: false, last: 0, input: {}, lastPass: 0, attackRight: true, halftimeReached: false, halfToken: 0, matchEnd: 5400, fullTime: false, knockout: false, shootout: null, matchLog: [], sentOff: { home: [], away: [] }, competition: 'FRIENDLY', lastTouch: 'away',
   careerPassRequestedAt: 0,
-  career: loadCareer(),
+  career: loadCareer(), recordsSeason: null,
   toast: '', toastTimer: 0, lastShot: 0, practiceHits: 0, practiceGoals: 0, gameFrames: [null, null],
   agentPlan: null, agentPending: false, agentRequestedAt: 0, agentLastError: '', agentActionId: 0, keeperPossession: null, aiPressPausedUntil: 0,
   homeAgentPlan: null, homeAgentPending: false, homeAgentRequestedAt: 0, homeAgentLastError: '', homeAgentActionId: 0,
@@ -505,6 +507,15 @@ function completeCareerMatch() {
   if(state.mode!=='career'||state.career.resultPending)return;
   state.career.resultPending=true;
   const won=state.score[0]>state.score[1]||(state.score[0]===state.score[1]&&state.shootout?.winner==='home');
+  const recordedPlayer = [...state.home, ...state.bench.home, ...state.sentOff.home].find((player) => player.isCareer);
+  state.career.records.push({
+    season: state.career.season, matchday: state.career.matchday, competition: state.competition,
+    home: state.homeTeam.name, away: state.awayTeam.name,
+    homeGoals: state.score[0], awayGoals: state.score[1], shootout: state.shootout?.winner || null,
+    team: { ...state.matchFacts.home },
+    player: recordedPlayer && recordedPlayer.minutesPlayed > 0 ? { ...recordedPlayer.matchStats } : null,
+    rating: recordedPlayer ? calculatePerformanceRating(recordedPlayer.matchStats, recordedPlayer.minutesPlayed) : null,
+  });
   if(state.careerSuspendedMatch){state.career.suspension=Math.max(0,(state.career.suspension||0)-1);}
   else{
     state.career.appearances++;
@@ -900,6 +911,7 @@ function careerScreen() {
   view.innerHTML=`<div class="sub-screen career-screen"><div class="sub-heading"><div><div class="eyebrow">YOUR STORY, YOUR WAY</div><h1>ONE KICK AT A TIME.</h1><p>Season ${state.career.season} · Matchday ${state.career.matchday} · ${nextCareerCompetition().name}${nextCareerCompetition().knockout?' · KNOCKOUT':''} · ${stage}${state.career.suspension?' · 🟥 SUSPENDED NEXT MATCH':''}</p></div><span class="sub-stamp">SZN<br><b>${String(state.career.season).padStart(2,'0')}</b></span></div>${savesPanel}${builder}${customization}<div class="career-overview"><article class="player-card"><span class="card-tag">PLAYER PROFILE <b>ACTIVE</b></span><div id="career-player-preview" class="big-avatar" data-hair-style="${appearance.hairStyle}" style="--career-skin:${appearance.skinTone};--career-hair:${appearance.hairColor}"><span id="career-player-preview-initial">${careerInitial}</span></div><h2 id="career-player-preview-name">${careerName.toUpperCase()}</h2><span id="career-shirt-preview" class="career-shirt-number">#${state.career.number}</span><span class="player-position">${state.career.position} <i>·</i> ${profile.name.toUpperCase()}</span><span class="player-club">${state.career.international?'🇺🇸 NATIONAL TEAM · ':''}${escapeHtml(state.career.club.toUpperCase())}</span><div class="career-ovr"><b>${careerOverall()}</b><span>OVERALL</span></div><div class="career-attributes">${role.stats.map((label,i)=>`<div class="career-attribute"><span>${label}</span><div class="attribute-meter"><i style="width:${attributeValue(profile.values[i],state.career.upgrades,label)}%"></i></div><b>${attributeValue(profile.values[i],state.career.upgrades,label)}</b>${upgradePoints>0?`<button class="attr-up" data-career-upgrade="${label}" aria-label="Upgrade ${label}">+</button>`:'<i></i>'}</div>`).join('')}</div>${upgradePoints>0?`<div class="upgrade-points">★ ${upgradePoints} UPGRADE POINT${upgradePoints>1?'S':''} · PICK AN ATTRIBUTE (+2)</div>`:''}<div class="level-line"><span>LEVEL ${state.career.level}</span><span>${state.career.xp} / 100 XP</span></div><div class="xp-track"><i style="width:${state.career.xp}%"></i></div><p class="career-record">SQUAD ${STATUS_LABELS[state.career.status]||'ROTATION PLAYER'}${state.career.loan?` · ON LOAN FROM ${escapeHtml(state.career.loan.parent.toUpperCase())} (${state.career.loan.matchesLeft} LEFT)`:''}</p><p class="career-record">FAN RAPPORT ${state.career.fans??50}/100 · FORM ${(state.career.form||[]).join(' ')||'—'}</p><p class="career-record">${state.career.appearances} APPS · ${state.career.goals} GOALS · ${state.career.internationalCaps} CAPS</p></article><div class="career-right"><article class="objective-card"><div class="objective-label"><span>✳ &nbsp; THE STORY SO FAR</span><span>${stage}</span></div><h2>${state.career.international?'A CALL FROM THE NATIONAL TEAM.':'A CITY, A CLUB, A DREAM.'}</h2><p>${story}</p><div class="objective-progress"><span>CALL-UP TARGET · ${criterion.label}</span><b>${Math.min(criterion.value,criterion.required)} <i>/ ${criterion.required}</i></b></div><div class="progress-track"><i style="width:${Math.min(100,criterion.value/criterion.required*100)}%"></i></div><div class="objective-progress"><span>LEVEL 3 · THREE APPEARANCES</span><b>LV ${state.career.level} <i>· ${state.career.appearances}/3 APP</i></b></div></article><article class="journey-card"><span class="card-tag">SEASON ${state.career.season} · ${escapeHtml(state.career.club.toUpperCase())}</span><div class="journey-stages"><div class="stage ${state.career.season===1?'active':''}"><b>01</b><span>ACADEMY</span><i>${state.career.season>1?'COMPLETE':'8 MATCHDAYS'}</i></div><div class="stage ${state.career.season===2?'active':''}"><b>02</b><span>FIRST TEAM</span><i>SEASON 2</i></div><div class="stage ${state.career.season>=3?'active':''}"><b>03</b><span>PIXEL CUP</span><i>SEASON 3</i></div><div class="stage ${state.career.international?'active':''}"><b>★</b><span>INTERNATIONAL</span><i>${state.career.international?'CALLED UP':`LV 3 + 3 APPS + ${criterion.required} ${criterion.label}`}</i></div></div></article><button class="pixel-button career-match-button" data-action="career-match">${state.career.international?'PLAY INTERNATIONAL MATCH':'PLAY CLUB MATCH'} <span>→</span></button></div></div></div>`;
   const builderElement = view.querySelector('.player-builder');
   const customizationElement = view.querySelector('.career-customization');
+  view.querySelector('.sub-heading').insertAdjacentHTML('afterend', renderCareerRecords(state.career, state.recordsSeason));
   builderElement.insertAdjacentHTML('beforebegin', `<div class="career-editor">
     <aside class="career-character-card" aria-label="Career player preview">
       <span class="career-character-kicker">YOUR PLAYER <b>LIVE PREVIEW</b></span>
@@ -2878,7 +2890,13 @@ app.addEventListener('change',(event)=>{
     return;
   }
   if(state.screen!=='career')return;
-  if(control.matches('[data-career-club]')){
+  if(control.matches('[data-records-season]')){
+    state.recordsSeason=Number(control.value);
+    const records=view.querySelector('.career-records');
+    records.outerHTML=renderCareerRecords(state.career, state.recordsSeason);
+    view.querySelector('.career-records').open=true;
+    view.querySelector('[data-records-season]').focus();
+  }else if(control.matches('[data-career-club]')){
     if(!teams.clubs.some((team)=>team.name===control.value))throw new Error(`Unknown career club: ${control.value}`);
     state.career.club=control.value;
     saveCareer();
